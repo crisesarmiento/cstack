@@ -15,6 +15,9 @@ All notable changes to cstack are documented here. The format follows
   or commit SHA, read `SKILL.md` and bundled scripts before installing,
   agents propose and a human approves, and record the source and pin
   ([#22](https://github.com/crisesarmiento/cstack/issues/22)).
+- Design for a shared code-agent launcher (`cstack-launch` CLI and
+  `launch-agent` skill): proposal only, documentation, no implementation
+  ([#25](https://github.com/crisesarmiento/cstack/issues/25)).
 
 ## [0.1.1] - 2026-11-22
 
