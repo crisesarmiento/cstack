@@ -18,6 +18,9 @@ All notable changes to cstack are documented here. The format follows
 - Design for a shared code-agent launcher (`cstack-launch` CLI and
   `launch-agent` skill): proposal only, documentation, no implementation
   ([#25](https://github.com/crisesarmiento/cstack/issues/25)).
+- Temporary OpenCode TUI launch step (2.2.7 through at least 2.4.3):
+  verify agent and model before sending the prompt
+  ([#27](https://github.com/crisesarmiento/cstack/issues/27)).
 
 ## [0.1.1] - 2026-11-22
 
