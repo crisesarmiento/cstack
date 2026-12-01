@@ -1,7 +1,7 @@
 # Spec: shared code-agent launcher (`cstack-launch`)
 
 - **Date:** 2026-12-01 (America/Cordoba)
-- **Issue:** [#25](https://github.com/crisesarmiento/cstack/issues/25)
+- **Issue:** [#25](https://github.com/crisesarmiento/cstack/issues/25) (original design); [#27](https://github.com/crisesarmiento/cstack/issues/27) (OpenCode TUI startup-race workaround)
 - **Status:** proposal, not implemented. This pull request adds documentation only. Nothing is built, installed or launched here.
 - **Authors:** Tuner (tools) and Lead (engineering flow)
 
@@ -28,7 +28,7 @@ The owner decides and orders each merge, one at a time. One ticket = one worktre
 
 v1 agents: OpenCode via Orca. The agent id (`opencode` or another shim) and the binary name (`orca` / `orca-ide`) are **per-machine config values**. Step 5 fails (exit 12) if that id does not appear in `orca agent installed --json`. Other agents (Codex, Claude, and so on) are out of scope for v1.
 
-Model: by default **`--model` is not passed**. It is passed only if the project config sets `agent.model` (and optionally `agent.effort`). Policy, checked by `lint` and again just before launch:
+Model: by default **`--model` is not passed**. It is passed only if the project config sets `agent.model` (and optionally `agent.effort`). While §5.1 is in force, an OpenCode TUI launch never passes `--model`, even if the config names one. Policy, checked by `lint` and again just before launch:
 
 - Grok never joins automatic chains.
 - OpenRouter only with a `:free` suffix, and no paid fallback.
@@ -235,11 +235,34 @@ Each step has a pre-check (against live state), an action and a post-check. If t
 4. `git fetch` of the base branch; store `base_sha`.
 5. Orca reachable, version at least the minimum, agent installed, and Tailscale for a non-local host.
 6. Idempotency: existing branch / worktree / session → create, resume, `noop`, or stop.
-7. `worktree create` with `--branch`, `--base-branch`, `--no-parent`, `--agent`, `--surface`, `--prompt <text>` (not a file path). On GitHub projects, also `--issue <n>`. No `--model` unless the config sets one.
+7. Create the worktree and start the agent. For the OpenCode TUI, follow §5.1: launch with no `--prompt` and no `--model`; send the approved prompt only after a read-only check that agent and model match the preset. On GitHub projects, also `--issue <n>`. Other agents keep the previous shape: `worktree create` with `--branch`, `--base-branch`, `--no-parent`, `--agent`, `--surface`, `--prompt <text>` (not a file path), and no `--model` unless the config sets one.
 8. Worktree HEAD equals `base_sha`, requested branch, session `working`.
 9. The script only records the Orca comment (and `--issue` on GitHub) and emits a **tracker plan**. The skill executes that plan through the bot's connector: always on launch, only after `working`, and only moving the status field to "in progress". Then `run --resume --tracker-ack`. If this fails, the agent is already launched: it is not launched again.
 
-`--prompt` is text (confirmed in Orca 1.4.284). System limits, not live-tested: Linux `MAX_ARG_STRLEN` is 128 KiB per argument; macOS uses `ARG_MAX` (typically 1 MiB for argv + environment). An 11–17 KB prompt fits. `lint` warns above about 100 KB. The on-machine test belongs in the dry-run pilot, with approval.
+`--prompt` is text (confirmed in Orca 1.4.284). System limits, not live-tested: Linux `MAX_ARG_STRLEN` is 128 KiB per argument; macOS uses `ARG_MAX` (typically 1 MiB for argv + environment). An 11–17 KB prompt fits. `lint` warns above about 100 KB. The on-machine test belongs in the dry-run pilot, with approval. For the OpenCode TUI, the prompt is not passed at process start; see §5.1.
+
+### 5.1 Temporary: verify agent and model before sending the prompt (OpenCode 2.2.7 through at least 2.4.3)
+
+OpenCode 2.2.7 through at least 2.4.3 has a known TUI startup race ([anomalyco/opencode#63192](https://github.com/anomalyco/opencode/issues/63192), also reported from Orca-hosted terminals in [#64057](https://github.com/anomalyco/opencode/issues/64057)). When the TUI is started with `--prompt`, it can create the session before plugins have finished loading agents and providers. `agent.list` then holds only the built-ins, so the TUI falls back to `build` and the first available model (often a free catalog model). The session's agent and model are fixed at creation and are not corrected when the full list arrives. The configuration is not at fault: `default_agent` and the preset resolve correctly once the server has settled. A fix is proposed in [pull request #63256](https://github.com/anomalyco/opencode/pull/63256) and is not merged as of 2026-12-01. OpenCode 2.4.3 does not list a fix in its changelog, so every machine on those versions is exposed.
+
+Until a released OpenCode version contains that fix, a v1 OpenCode TUI launch (a new worktree or an agent in an existing one) follows this sequence. This step is temporary. It is removed, with the owner's OK, once a released OpenCode version includes the fix.
+
+1. Launch the OpenCode TUI **without `--prompt` and without `--model`**. For a new worktree, `worktree create` still takes `--branch`, `--base-branch`, `--no-parent`, `--agent`, `--surface` and, on GitHub projects, `--issue`; it does not take `--prompt` or `--model`. For an existing worktree, use `agent launch` with the same restriction. The full-screen TUI in OpenCode v2 does not accept `--agent` (see [anomalyco/opencode#53728](https://github.com/anomalyco/opencode/issues/53728)), so the launcher cannot pin the agent on the command line.
+
+   `--model` must not be passed even if `agent.model` is set. Orca's model-selection path starts a throwaway server, takes the first primary agent in that (possibly still partial) list, and writes the chosen model onto it through `OPENCODE_CONFIG_CONTENT`. That can pin the model onto `build` and bypass the preset.
+
+2. Check read-only that the agent and model match the project's preset (the configured `default_agent`, typically `orchestrator`, and that agent's model). Two checks, polled for a short window after launch (the server needs a couple of seconds to finish loading):
+
+   - `sqlite3 -readonly` on the OpenCode database (its path is a per-machine config value; the default is `~/.local/share/opencode/opencode.db`), reading `agent` and `model` from `session_v2` where `directory` equals the worktree path and `time_created` is greater than the launch time, newest first.
+   - The live terminal screen (for example `orca terminal read --screen`), which shows the agent and model in the TUI footer.
+
+   The session row may only appear when the first prompt is sent. If no row exists yet, rely on the screen and re-check the row after step 3. If `session_v2` or the expected columns (`directory`, `time_created`, `agent`, `model`) do not exist, treat the check as **not confirmed** and fail closed (exit 54): do not treat a missing schema as a pass.
+
+3. Only when those checks show the expected agent and the preset's model, re-hash the prompt text that is about to be sent and compare it to `approval_ref` (the same sha256 already checked in step 1). If they do not match, abort (exit 21): do not send. If they match, send that exact text (for example `orca terminal send --text … --enter`). A later retry uses this same approved text. Then re-read `session_v2`: the first assistant message must use the same agent and model. If the row was missing before the prompt, this is the first time it can be confirmed.
+
+4. If the agent is the built-in `build`, or the model is any model other than the preset's, do not send the prompt. Close **only that new tab**, confirm the OpenCode process for that worktree has exited, and retry with `orca agent launch` on the **existing** worktree (never another `worktree create`), at most three attempts in total. A failed attempt may leave an empty session row; it is left alone. After the third failure the run **fails closed** (exit 54) and reports: it does not fall back to `build`, does not send the prompt, and does not keep retrying.
+
+This does not change model policy (§2). It does not install or edit OpenCode or Orca configuration.
 
 Idempotency: one ledger per ticket, plus re-checking the real world. A rerun detects an existing worktree or session and does `noop`, resumes, or stops (exit 41/42). It never deletes, never overwrites a file that has a different hash, and never resends the prompt because of silence. `plan` / `--dry-run` write nothing.
 
@@ -260,6 +283,7 @@ Exit codes:
 | 50 | Orca / Tailscale |
 | 51 | create |
 | 52 / 53 | post-check |
+| 54 | agent or model not confirmed (OpenCode TUI, after three attempts) |
 | 60 | tracker (agent already launched) |
 | 70 | forbidden-operation guard |
 
