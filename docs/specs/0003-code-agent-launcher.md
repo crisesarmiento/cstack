@@ -75,7 +75,7 @@ allowed_machines = ["linux-workstation"]
 path        = "~/Projects/example-personal"
 base_branch = "develop"
 orca_repo_id = "path:~/Projects/example-personal"    # "id:<repoId>" is also accepted
-branch_pattern = "{type}/{issue}-{slug}"             # e.g. feat/12-short-name; never "feature/"
+branch_pattern = "{type}/{issue}-{slug}"             # e.g. feat/12-short-name; in this personal example, never "feature/"
 worktree_pattern = "{issue}-{slug}"                  # e.g. 12-short-name
 
 [orca]
@@ -277,7 +277,7 @@ Delivery plan (small issues, each with a ready pull request):
 - L3 — branch/worktree names and slug
 - L4 — preflight
 - L5 — skill and tracker
-- L6 — generic examples
+- L6 — ship the §3 generic example TOML files in the repo as lint fixtures; L0 only documents them. Real configs stay local
 - L7 — dry-run pilot (includes a `--prompt` size-ceiling test, with machine approval)
 - L8 — real pilot on a small ticket
 - L9 — optional: terminal confirmation or signature
@@ -288,6 +288,6 @@ Delivery plan (small issues, each with a ready pull request):
 - Exact JSON field names of a launch, and the `working` session state, in orca-ide 1.4.284 (these are observed in the dry-run pilot).
 - How `orca environment list --json` reports the address used for the Tailscale check.
 - The real `--prompt` size ceiling on the machines (same test, with approval).
-- Starship's intended merge method.
+- A work project's intended merge method, when the project has not documented it yet.
 
 Flags already confirmed in Orca 1.4.284 (on a Linux workstation, read-only): `--branch`, `--surface`, `--model`, `--effort`, `--prompt` as text, `--repo path:…`, `--issue`, and `worktree set --workspace-status` with `todo`, `in-progress`, `in-review`, `completed`.
