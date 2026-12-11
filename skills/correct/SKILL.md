@@ -41,9 +41,6 @@ Make mistakes impossible rather than asking contributors to remember more.
 7. Make one local commit per fixed class, including its failing/passing proof
    in the commit message. Stop there: do not open a PR, merge, push, or deploy.
 
-If a separate task authorizes integration: merge, never rebase a branch that
-has already been pushed.
-
 PR evidence checklist (when a PR is authorized):
 - Exact command, exit code, and result.
 - Cited decision or issue; screenshots for UI changes.
