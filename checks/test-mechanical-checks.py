@@ -1,4 +1,4 @@
-"""Focused offline tests for the two mechanical CI checks."""
+"""Focused offline tests for the three mechanical CI checks."""
 
 import argparse
 import json
@@ -182,13 +182,170 @@ def test_skills(tmp):
     run_check(name, *args, env=env)
 
 
+def test_merge(tmp):
+    project = tmp / "merge fixture"
+    git(tmp, "init", "-q", str(project))
+    args = ("--repo", str(project))
+
+    def stage(name, content):
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        git(project, "add", "--", name)
+
+    def rewrite(name, content):
+        (project / name).write_bytes(
+            content if isinstance(content, bytes) else content.encode("utf-8")
+        )
+
+    def unstage(name):
+        git(project, "update-index", "--force-remove", "--", name)
+        path = project / name
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+
+    def expect_fail(diagnostic, hidden=()):
+        run_check("check-skills-no-merge", *args, expected=1, diagnostic=diagnostic, hidden=hidden)
+
+    # The exact paragraph dropped from skills/correct/SKILL.md in #33, kept
+    # on its two wrapped lines: the mention must flag line 3, not line 4.
+    stage(
+        "skills/correct/SKILL.md",
+        "Stop there: do not open a PR, merge, push, or deploy.\n"
+        "\n"
+        "If a separate task authorizes integration: merge, never rebase a branch that\n"
+        "has already been pushed.\n",
+    )
+    expect_fail(
+        "'skills/correct/SKILL.md':3: skill instructs or authorizes merging",
+        hidden=(b"If a separate task authorizes integration", b"has already been pushed"),
+    )
+    rewrite("skills/correct/SKILL.md", "Stop there: do not open a PR, merge, push, or deploy.\n")
+
+    # A mention wrapped onto the second line reports that physical line.
+    stage("skills/wrapped/SKILL.md", "You may\nmerge the branch.\n")
+    expect_fail(
+        "'skills/wrapped/SKILL.md':2: skill instructs or authorizes merging",
+        hidden=(b"merge the branch",),
+    )
+    rewrite("skills/wrapped/SKILL.md", "You may propose the change.\n")
+
+    stage("skills/gh/SKILL.md", "Then run `gh pr merge`.\n")
+    expect_fail(
+        "'skills/gh/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=(b"gh pr merge",),
+    )
+    rewrite("skills/gh/SKILL.md", "Then report the PR link.\n")
+
+    stage("skills/spanish/SKILL.md", "Mergeá la PR.\n")
+    expect_fail(
+        "'skills/spanish/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=("Mergeá la PR".encode("utf-8"),),
+    )
+    rewrite("skills/spanish/SKILL.md", "Nunca mergea la PR.\n")
+
+    stage("skills/spanish-task/SKILL.md", "Si una tarea lo autoriza, continuá.\n")
+    expect_fail(
+        "'skills/spanish-task/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=(b"Si una tarea lo autoriza",),
+    )
+    rewrite("skills/spanish-task/SKILL.md", "El humano decide si continúa.\n")
+
+    stage("skills/conditional/SKILL.md", "If integration is authorized, merge the branch.\n")
+    expect_fail(
+        "'skills/conditional/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=(b"If integration is authorized", b"merge the branch"),
+    )
+    rewrite("skills/conditional/SKILL.md", "If integration comes up, stop at the local commit.\n")
+
+    # A conditional authorization of integration fails with no merge token.
+    stage("skills/no-token/SKILL.md", "When integration is authorized, proceed with the release.\n")
+    expect_fail(
+        "'skills/no-token/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=(b"When integration is authorized", b"proceed with the release"),
+    )
+    rewrite("skills/no-token/SKILL.md", "Integration stays with the human.\n")
+
+    reference = "skills/verify-template/references/feature-map-example/merge-note.md"
+    stage(reference, "Merge the feature map into the default branch.\n")
+    expect_fail(
+        f"'{reference}':1: skill instructs or authorizes merging",
+        hidden=(b"Merge the feature map",),
+    )
+    rewrite(reference, "Describe the feature map.\n")
+
+    # A negation in another sentence never exempts a later mention.
+    stage("skills/loop/SKILL.md", "Never merge. Merge the branch after review.\n")
+    expect_fail(
+        "'skills/loop/SKILL.md':1: skill instructs or authorizes merging",
+        hidden=(b"Merge the branch after review",),
+    )
+    rewrite("skills/loop/SKILL.md", "Never merge.\n")
+
+    stage("skills/gone/SKILL.md", "Propose changes only.\n")
+    (project / "skills/gone/SKILL.md").unlink()
+    expect_fail("'skills/gone/SKILL.md': tracked file missing from the working copy")
+    rewrite("skills/gone/SKILL.md", "Propose changes only.\n")
+
+    (project / "skills/linked").mkdir(parents=True)
+    (project / "skills/linked/SKILL.md").symlink_to("../correct/SKILL.md")
+    git(project, "add", "--", "skills/linked/SKILL.md")
+    expect_fail("'skills/linked/SKILL.md': symlink in the skills tree (not read)")
+    unstage("skills/linked/SKILL.md")
+    (project / "skills/linked").rmdir()
+
+    vendor = (
+        git(project, "ls-files", "--stage", "--", "skills/correct/SKILL.md").split(b" ")[1]
+    ).decode("ascii")
+    git(
+        project, "update-index", "--add", "--cacheinfo",
+        f"160000,{vendor},skills/vendor",
+    )
+    expect_fail("'skills/vendor': tracked submodule under skills/ (not read)")
+    unstage("skills/vendor")
+
+    require(
+        sensitive("skills/secrets.txt"),
+        "expected sensitive path classification for fixture: skills/secrets.txt",
+    )
+    stage("skills/secrets.txt", b"ordinary line\n")
+    expect_fail("sensitive tracked path (not read)")
+    unstage("skills/secrets.txt")
+
+    run_check(
+        "check-skills-no-merge", "--repo", str(tmp / "not a repo"), expected=1,
+        diagnostic="check-skills-no-merge: git rev-parse failed",
+    )
+    empty = tmp / "empty repo"
+    git(tmp, "init", "-q", str(empty))
+    (empty / "README.md").write_bytes(b"ordinary line\n")
+    git(empty, "add", "--", "README.md")
+    run_check(
+        "check-skills-no-merge", "--repo", str(empty), expected=1,
+        diagnostic="check-skills-no-merge: no tracked files under skills/",
+    )
+
+    stage(
+        "skills/passes/SKILL.md",
+        "Stop there: do not open a PR, merge, push, or deploy.\n"
+        "\n"
+        "Never merge, push to a default branch, or deploy.\n"
+        "\n"
+        "Propose only; do not commit, merge, push, or deploy.\n"
+        "\n"
+        "No skill merges, pushes to a default branch or deploys\n",
+    )
+    run_check("check-skills-no-merge", *args, diagnostic="check-skills-no-merge: OK")
+    run_check("check-skills-no-merge", "--repo", str(ROOT), diagnostic="check-skills-no-merge: OK")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("check", choices=("paths", "skills"))
+    parser.add_argument("check", choices=("paths", "skills", "merge"))
     args = parser.parse_args()
     try:
         with TemporaryDirectory(prefix="cstack-mechanical-") as tmp:
-            {"paths": test_paths, "skills": test_skills}[args.check](Path(tmp))
+            {"paths": test_paths, "skills": test_skills, "merge": test_merge}[args.check](Path(tmp))
     except (CheckError, OSError) as exc:
         detail = str(exc) if isinstance(exc, CheckError) else "could not prepare or inspect a fixture"
         print(detail, file=sys.stderr)

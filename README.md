@@ -64,7 +64,7 @@ The installer does not copy the generator, presets or context files.
 
 ## Mechanical checks
 
-The `Mechanical checks` CI workflow runs two dependency-free checks (Python 3,
+The `Mechanical checks` CI workflow runs three dependency-free checks (Python 3,
 Git and a POSIX shell are required):
 
 - **Personal paths:** scan working copies of Git-tracked files and symlink text
@@ -76,17 +76,24 @@ Git and a POSIX shell are required):
   repository, compare vendored skills and executable modes with the pinned
   source, and require relative `.claude/skills/` symlinks. Consumer-owned skills
   are preserved; `verify-template` is not installed.
+- **No skill merges:** “No skill merges, pushes to a default branch or deploys; it stops at a local commit or a proposed change.”
+  Enforce the merge prohibition from spec 0002 across tracked files under
+  `skills/`, including references. Local command:
+  `python3 -B checks/check-skills-no-merge.py`.
 
 From the cstack repository root, run the same fixture suites as CI:
 
 ```sh
 python3 -B checks/test-mechanical-checks.py paths
 python3 -B checks/test-mechanical-checks.py skills
+python3 -B checks/test-mechanical-checks.py merge
 ```
 
 The paths suite also scans this checkout. The skills suite uses the real
 installer and producer **HEAD** in an isolated, offline Git source and consumer;
-commit relevant source changes before running it. Both suites include expected
+commit relevant source changes before running it. The merge suite also scans
+this checkout and checks wrapped instructions, prohibitions and fail-closed
+errors. All three suites include expected
 failures and return zero only when every outcome matches. cstack is the producer,
 so it does not need an installed consumer lock of its own.
 

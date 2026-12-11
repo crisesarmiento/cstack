@@ -33,6 +33,15 @@ All notable changes to cstack are documented here. The format follows
   exit codes, results, linked issues, UI screenshots when applicable, matching
   local/remote head SHAs, and validation of new data/configuration keys
   ([#21](https://github.com/crisesarmiento/cstack/issues/21)).
+  The integration authorization is reverted by #33; the PR evidence checklist
+  is retained.
+
+### Fixed
+
+- `correct` no longer authorizes merging when a separate task permits it,
+  following spec 0002. A mechanical CI check rejects skill instructions or
+  conditional authorizations to merge, with offline regression fixtures
+  ([#33](https://github.com/crisesarmiento/cstack/issues/33)).
 
 ## [0.1.1] - 2026-11-22
 

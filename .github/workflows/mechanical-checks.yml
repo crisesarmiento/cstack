@@ -19,3 +19,5 @@ jobs:
         run: python3 -B checks/test-mechanical-checks.py paths
       - name: check-skills-lock
         run: python3 -B checks/test-mechanical-checks.py skills
+      - name: check-skills-no-merge
+        run: python3 -B checks/test-mechanical-checks.py merge
