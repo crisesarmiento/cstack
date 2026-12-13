@@ -243,6 +243,8 @@ Each step has a pre-check (against live state), an action and a post-check. If t
 
 ### 5.1 Temporary: verify agent and model before sending the prompt (OpenCode 2.2.7 through at least 2.4.3)
 
+When `oc-check` exists ([spec 0004](0004-oc-check.md), [#38](https://github.com/crisesarmiento/cstack/issues/38)), it runs before this verification; §5.1 remains the second check on the session already created.
+
 OpenCode 2.2.7 through at least 2.4.3 has a known TUI startup race ([anomalyco/opencode#63192](https://github.com/anomalyco/opencode/issues/63192), also reported from Orca-hosted terminals in [#64057](https://github.com/anomalyco/opencode/issues/64057)). When the TUI is started with `--prompt`, it can create the session before plugins have finished loading agents and providers. `agent.list` then holds only the built-ins, so the TUI falls back to `build` and the first available model (often a free catalog model). The session's agent and model are fixed at creation and are not corrected when the full list arrives. The configuration is not at fault: `default_agent` and the preset resolve correctly once the server has settled. A fix is proposed in [pull request #63256](https://github.com/anomalyco/opencode/pull/63256) and is not merged as of 2026-12-01. OpenCode 2.4.3 does not list a fix in its changelog, so every machine on those versions is exposed.
 
 Until a released OpenCode version contains that fix, a v1 OpenCode TUI launch (a new worktree or an agent in an existing one) follows this sequence. This step is temporary. It is removed, with the owner's OK, once a released OpenCode version includes the fix.
