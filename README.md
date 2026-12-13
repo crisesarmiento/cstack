@@ -130,6 +130,8 @@ run locally unchanged from the repository root.
   [skill contracts](docs/specs/0002-first-skills.md),
   [shared code-agent launcher design](docs/specs/0003-code-agent-launcher.md)
   (proposal only; not implemented),
+  [`oc-check` preset verification design](docs/specs/0004-oc-check.md)
+  (design approved; not implemented),
   [pilot results for v0.1.0-pilot.1 in Londinium](docs/pilots/v0.1.0-pilot.1-londinium.md),
   and [changelog](CHANGELOG.md).
 

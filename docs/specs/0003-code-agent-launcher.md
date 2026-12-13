@@ -31,8 +31,7 @@ v1 agents: OpenCode via Orca. The agent id (`opencode` or another shim) and the 
 Model: by default **`--model` is not passed**. It is passed only if the project config sets `agent.model` (and optionally `agent.effort`). While §5.1 is in force, an OpenCode TUI launch never passes `--model`, even if the config names one. Policy, checked by `lint` and again just before launch:
 
 - Grok never joins automatic chains.
-- OpenRouter only with a `:free` suffix, and no paid fallback.
-- NVIDIA only on free routes (no direct paid routes).
+- Provider policy: the launcher's pre-launch check applies the same policy as `oc-check`, defined in [spec 0004 §4.1](0004-oc-check.md#41-provider-and-billing-policy), which is its single source of truth. By default ([rule 1](../../rules/cost-and-models.md)) only OpenRouter and NVIDIA routes verified free and recorded in the evidenced allowlist are allowed; a `:free` suffix is not evidence that a route is free. Providers the user declared in `~/.config/cstack/billing.yaml` are allowed according to their type (`subscription` or `paid-accepted`). cstack's shipped presets and CI are unchanged.
 - An API key or a catalog entry does not authorize spending.
 - An empty `policy.model_allowlist` means the default model only.
 
@@ -242,6 +241,8 @@ Each step has a pre-check (against live state), an action and a post-check. If t
 `--prompt` is text (confirmed in Orca 1.4.284). System limits, not live-tested: Linux `MAX_ARG_STRLEN` is 128 KiB per argument; macOS uses `ARG_MAX` (typically 1 MiB for argv + environment). An 11–17 KB prompt fits. `lint` warns above about 100 KB. The on-machine test belongs in the dry-run pilot, with approval. For the OpenCode TUI, the prompt is not passed at process start; see §5.1.
 
 ### 5.1 Temporary: verify agent and model before sending the prompt (OpenCode 2.2.7 through at least 2.4.3)
+
+When `oc-check` exists ([spec 0004](0004-oc-check.md), [#38](https://github.com/crisesarmiento/cstack/issues/38)), it runs before this verification; §5.1 remains the second check on the session already created.
 
 OpenCode 2.2.7 through at least 2.4.3 has a known TUI startup race ([anomalyco/opencode#63192](https://github.com/anomalyco/opencode/issues/63192), also reported from Orca-hosted terminals in [#64057](https://github.com/anomalyco/opencode/issues/64057)). When the TUI is started with `--prompt`, it can create the session before plugins have finished loading agents and providers. `agent.list` then holds only the built-ins, so the TUI falls back to `build` and the first available model (often a free catalog model). The session's agent and model are fixed at creation and are not corrected when the full list arrives. The configuration is not at fault: `default_agent` and the preset resolve correctly once the server has settled. A fix is proposed in [pull request #63256](https://github.com/anomalyco/opencode/pull/63256) and is not merged as of 2026-12-01. OpenCode 2.4.3 does not list a fix in its changelog, so every machine on those versions is exposed.
 
