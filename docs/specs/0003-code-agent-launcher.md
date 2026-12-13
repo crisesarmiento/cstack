@@ -31,8 +31,7 @@ v1 agents: OpenCode via Orca. The agent id (`opencode` or another shim) and the 
 Model: by default **`--model` is not passed**. It is passed only if the project config sets `agent.model` (and optionally `agent.effort`). While §5.1 is in force, an OpenCode TUI launch never passes `--model`, even if the config names one. Policy, checked by `lint` and again just before launch:
 
 - Grok never joins automatic chains.
-- OpenRouter only with a `:free` suffix, and no paid fallback.
-- NVIDIA only on free routes (no direct paid routes).
+- Only OpenRouter and NVIDIA routes verified free and recorded in the evidenced allowlist; a `:free` suffix is not evidence that a route is free. No paid fallback.
 - An API key or a catalog entry does not authorize spending.
 - An empty `policy.model_allowlist` means the default model only.
 

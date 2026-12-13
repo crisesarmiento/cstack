@@ -2,9 +2,8 @@
 
 - **Date:** 2026-12-13 (America/Cordoba)
 - **Issue:** [#38](https://github.com/crisesarmiento/cstack/issues/38)
-- **Status:** proposal, not implemented. This pull request adds documentation only. Nothing is built, installed or launched here.
+- **Status:** design C approved on 2026-12-13, not implemented. This pull request adds documentation only. Nothing is built, installed or launched here.
 - **Authors:** product owner, reviewed by the repository owner
-- **Context:** the repository owner chose design C on 2026-12-13.
 
 ## 1. What it is
 
@@ -66,30 +65,30 @@ service_match = ["opencode-cli serve", "opencode serve --service"]
 [presets.default-2026-12-13]
 primary_agent = "orchestrator"
 [presets.default-2026-12-13.roles.orchestrator]
-models = [{ id = "openai/gpt-6.2-sol", variant = "medium" }, { id = "claude-code/claude-sonnet-5-5", variant = "medium" }]   # model ids are examples
-skills = ["*"]
+model = "FILL_IN_VERIFIED_FREE_MODEL_ID"   # scalar only, no arrays (fallback chains); placeholder, not a real model id
+skills_add = ["correct", "sharpen"]         # additive grants only; never skills = ["*"]
 # ... oracle, fixer, explorer, designer; also orchestratorPrompt per role if present
 
 # Task-type variants: PATCHES over the project's base preset, not full presets.
 [variants.diseno]
 description = "raises only the designer"
 [variants.diseno.roles.designer]
-models = [{ id = "openai/gpt-6.3-astra", variant = "high" }]   # model ids are examples
+model = "FILL_IN_VERIFIED_FREE_MODEL_ID"   # scalar only; placeholder, not a real model id
 
 [variants.mecanico]
 description = "everything cheaper"
 # explicit patch per role, no magic
 
 [variants.investigacion]
-description = "the synthesis requires Opus"
+description = "the synthesis role must resolve to a specific verified-free route"
 [variants.investigacion.require]
-"<synthesis role>" = "claude-code/claude-opus-5-5"   # model ids are examples; the role is confirmed by the owner (§10)
+"<synthesis role>" = "FILL_IN_VERIFIED_FREE_MODEL_ID"   # placeholder; the role is confirmed by the owner (§10)
 
 [projects.<project>]
 paths = ["~/Projects/<project>", "~/orca/workspaces/<project>"]   # includes worktrees
 preset = "default-2026-12-13"
-allowed_providers = ["openai", "claude-code"]
-free_routes = []                    # explicit list of allowed free OpenRouter/NVIDIA routes
+allowed_providers = ["openrouter", "nvidia"]   # only providers the cost rules allow
+free_routes = []                    # evidenced verified-free allowlist entries (openrouter/… or nvidia/…), with pricing URL, date and quote
 deny = ["grok/*", "xai/*"]          # Grok never; plus per-project patterns
 variants = ["diseno", "mecanico"]   # which variants are allowed in this project
 machines = ["omarchy", "mac"]
@@ -98,16 +97,16 @@ machines = ["omarchy", "mac"]
 Manifest rules:
 
 - Only **2 or 3 variants**. `lint` fails if there are more than 3. There is no project × task matrix: a variant is a patch over *that* project's base preset.
-- A variant only touches `models`, `variant` and `skills` of roles that already exist. It adds no providers outside the project's `allowed_providers`.
+- A variant only touches `model` (a single scalar route) and additive skill grants (`skills_add`) of roles that already exist. It never sets model arrays or `skills`. It adds no providers outside the project's `allowed_providers`.
 - The generator materializes each used combination as a derived preset named `<base>--<variant>` inside the global json. Project pointers point to the base. A variant's pointer lives in the ticket's **worktree** (one ticket = one worktree), ignored through `.git/info/exclude`.
-- Hard policy that `lint` and `check` always apply: Grok never; OpenRouter only with the `:free` suffix and no paid fallback; NVIDIA only routes in `free_routes`; an API key or a catalog entry does not authorize spending.
+- Hard policy that `lint` and `check` always apply, following [`rules/cost-and-models.md`](../../rules/cost-and-models.md): Grok/xAI never; only `openrouter/…` and `nvidia/…` routes listed in the evidenced verified-free allowlist (`free_routes`); naming is never evidence, so a `:free` suffix or any slug pattern is not treated as free; no model arrays, since they are fallback chains, and no paid fallback; an API key or a catalog entry does not authorize spending.
 - No secrets: `lint` rejects keys such as `token`, `key`, `authorization` and values shaped like credentials. The tool never reads `auth.json`, `service.json`, `.env`, keys or tokens, and never prints Authorization headers.
 
 ## 5. Interface
 
 ```
 oc-check lint          --manifest <toml>
-oc-check render        --manifest <toml> --machine <m> [--project <p>] [--task <variant>] [--apply] [--prune]
+oc-check render        --manifest <toml> --machine <m> [--project <p>] [--task <variant>] [--apply] [--prune] [--accept-hand-edits]
 oc-check <dir> [task-type] [--launcher <bot>] [--issue <id>] [--manifest <toml>]   # shortcut for: oc-check check
 oc-check restart-guard [--override --reason "<text>"] [--manifest <toml>]
 oc-check drift         --manifest <toml> [--against <other-machine-file>]
@@ -124,22 +123,22 @@ Each one is verifiable by a test or by a command with observable output.
 **Manifest**
 
 - **M1.** `lint` exits 10 if a required field is missing, there is an unknown key, `schema` is higher than supported, there are more than 3 variants, or a variant references a role that does not exist.
-- **M2.** `lint` rejects secrets (key names and values shaped like credentials) and any Grok/xAI model, OpenRouter without `:free`, or NVIDIA outside `free_routes`.
+- **M2.** `lint` rejects secrets (key names and values shaped like credentials), any Grok/xAI model, any model array, any route outside `openrouter/…` and `nvidia/…`, and any OpenRouter or NVIDIA route that is not in the evidenced `free_routes` allowlist. A `:free` suffix does not make a route acceptable.
 - **M3.** `lint` rejects a preset or variant that uses a provider outside `allowed_providers` of any project that uses it.
-- **M4.** `revision` is required and cannot decrease relative to the stored state; if it decreases, the tool warns.
+- **M4.** `revision` is required and cannot decrease relative to the stored state; if it decreases, `lint` fails with exit 10 (manifest or config).
 - **M5.** A project declares the machines where it applies; rendering for another machine writes nothing for that project.
 
 **Launch check** (`oc-check <dir> [task-type]`)
 
 - **C1.** Resolves the project from the real path of the directory (worktrees included, with `realpath`). A directory that belongs to no project exits 11. There is no default preset.
-- **C2.** The task type is optional; if missing, the base preset applies. A variant the project does not allow exits 11 or 12 with a clear message. The **combination** of project + task type is validated.
+- **C2.** The task type is optional; if missing, the base preset applies. A variant the project does not allow exits 12 (provider or policy) with a clear message. The **combination** of project + task type is validated.
 - **C3.** Runs `opencode debug agents` in that directory, with its own timeout (the macOS machine has no `timeout` command). If it fails, times out or the format is not recognized, it exits 16. There is no fallback to reading only the files.
 - **C4.** Exits 13 if the primary agent is not the expected one (`orchestrator`, never `build`).
 - **C5.** Exits 12 if any model of any role comes from a provider that is not allowed, is in `deny`, or breaks the hard policy. It lists role, model and rule.
 - **C6.** Exits 14 if the primary model of any role differs from the one expected for that project and variant. The message shows expected vs. resolved.
 - **C7.** Exits 15 if the pointer nearest to the directory or the generated global json does not match what the manifest would render (compares normalized content, not formatting).
 - **C8.** If the pointer changed after the service cached that directory, `debug agents` shows the old models and the check exits 14. The message suggests restarting the service **after restart-guard**. It restarts nothing.
-- **C9.** A research-type variant validates the manifest's `require` rule (the synthesis role resolves to Opus). Otherwise it exits 14.
+- **C9.** A research-type variant validates the manifest's `require` rule (the synthesis role resolves to the route the manifest requires). Otherwise it exits 14.
 - **C10.** Runs `debug agents` and changes no config file. It only writes the log.
 - **C11.** On success it prints one short line (project, variant, preset, models per role) and exits 0.
 
@@ -179,7 +178,7 @@ Each one is verifiable by a test or by a command with observable output.
 - **L2.** Schema (`schema = 1`); all fields present, `null` if not applicable:
   - `ts` (RFC 3339 with offset), `machine`, `event` (`check` | `restart-guard` | `render` | `rollback` | `drift`), `result` (`ok` | `fail` | `override`), `exit_code`, `reason` (short code and text), `launcher` (bot or `manual`), `dir`, `project`, `task_type`.
   - `issue`: `{"tracker": "github" | "jira", "id": "<n or key>"}` or `null` if unknown. Jira uses keys like `PROJ-123`.
-  - `preset` (resolved), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (per role: primary and chain if visible), `duration_ms`, `override_reason`.
+  - `preset` (resolved), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (per role: the resolved model), `duration_ms`, `override_reason`.
 - **L3.** Location: `$XDG_STATE_HOME/oc-check/` or `~/.local/state/oc-check/`, one file per month (`log-YYYY-MM.jsonl`), directory 0700 and files 0600. Append-only; the tool never edits or deletes lines.
 - **L4.** The log contains no prompts, no config file contents, no secrets and no headers. `reason` is sanitized. A test verifies this with a token-like string in the environment.
 - **L5.** If the log cannot be written, `check` **fails** (nothing is launched without a trace) with a clear message. `restart-guard` only warns in that case.
@@ -245,10 +244,10 @@ One parent issue and one slice per PR, in this order:
 ## 10. Open questions
 
 1. **Variants:** confirm the three variants (`diseno`, `mecanico`, `investigacion`). Phase-based names such as `explore-plan`, `implement` and `review-fix` were left out because they are phases, not patches over the preset.
-2. **Research:** which role does the synthesis, the orchestrator or the oracle? That is where Opus is required.
+2. **Research:** which role does the synthesis, the orchestrator or the oracle? That is where a specific verified-free route is required.
 3. **Attached, inactive sessions only** (no turn and no write in 30 minutes): should the guard let them through with a warning, or block them too? Warning is recommended, so the override does not become routine.
 4. **Python on the macOS machine:** if it lacks `tomllib`, TOML with a fixed minimum version, or JSON for the manifest? TOML with a fixed minimum is recommended.
-5. **Manifest repository:** private and local first (no push); its name is still to be decided by the owner.
+5. **Manifest repository:** private and local, with no remote and no push; its location is decided in [#38](https://github.com/crisesarmiento/cstack/issues/38).
 6. Failed launches also write a log line, so error and retry rates are available; logging only successes is the alternative.
 
 ## 11. Phase 2 (do not implement yet)
@@ -258,7 +257,7 @@ One parent issue and one slice per PR, in this order:
 - A domain expert sets it only when needed: the UI reviewer on UI issues, the 3D reviewer on 3D issues.
 - It chooses among **at most 2 design variants per project**, those the manifest declares for that project. **Without the label, the project's base variant applies.**
 - The owner can change it on the issue; what the owner sets takes precedence.
-- `oc-check` validates that the label is a declared variant allowed for the project (otherwise it exits 11 or 12). The log adds `design_variant` and `chosen_by` (expert, owner or base), to know who chose what.
+- `oc-check` validates that the label is a declared variant allowed for the project (otherwise it exits 12, provider or policy). The log adds `design_variant` and `chosen_by` (expert, owner or base), to know who chose what.
 - **Start condition:** it starts only when the baseline measurement and the comparison of the candidate designer models show that the choice matters.
 - **Exit condition:** if after a few issues it does not beat the base variant, it is removed (label, validation and log fields).
 - It changes nothing above: the v1 log schema does not reserve these fields, and no bot reads the label until the owner approves this phase.
