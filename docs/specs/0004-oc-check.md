@@ -104,7 +104,7 @@ Manifest rules:
 
 ### 4.1 Provider and billing policy
 
-This policy applies to any user of `oc-check`.
+This policy applies to any user of `oc-check`. Decided by the owner on 2026-12-13 and recorded in [cstack #38](https://github.com/crisesarmiento/cstack/issues/38#issuecomment-7680567125).
 
 1. **Default: rule 1, unchanged.** The default is [`rules/cost-and-models.md`](../../rules/cost-and-models.md) rule 1 exactly as written: only routes verified free at adoption time. Rule 1 keeps governing cstack's shipped presets and the `preset-policy` CI check. `billing.yaml` never relaxes rule 1 for shipped presets or CI. `rules/cost-and-models.md` intentionally does not describe the local `billing.yaml` exception, because rule 1 governs automatic chains in shipped presets and CI, which `billing.yaml` never relaxes (B9). This section is the single source of truth for the provider policy, which the launcher's pre-launch check also applies (spec 0003 §2).
 2. **Per-user declaration.** The user declares providers in `~/.config/cstack/billing.yaml`, outside this repository and outside any project. It holds no secrets: only a provider name and a type, `subscription` or `paid-accepted`. It is a per-user local declaration, evaluated **only by `oc-check`**. Generic example:
