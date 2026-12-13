@@ -99,8 +99,31 @@ Manifest rules:
 - Only **2 or 3 variants**. `lint` fails if there are more than 3. There is no project × task matrix: a variant is a patch over *that* project's base preset.
 - A variant only touches `model` (a single scalar route) and additive skill grants (`skills_add`) of roles that already exist. It never sets model arrays or `skills`. It adds no providers outside the project's `allowed_providers`.
 - The generator materializes each used combination as a derived preset named `<base>--<variant>` inside the global json. Project pointers point to the base. A variant's pointer lives in the ticket's **worktree** (one ticket = one worktree), ignored through `.git/info/exclude`.
-- Hard policy that `lint` and `check` always apply, following [`rules/cost-and-models.md`](../../rules/cost-and-models.md): Grok/xAI never; only `openrouter/…` and `nvidia/…` routes listed in the evidenced verified-free allowlist (`free_routes`); naming is never evidence, so a `:free` suffix or any slug pattern is not treated as free; no model arrays, since they are fallback chains, and no paid fallback; an API key or a catalog entry does not authorize spending.
+- Hard policy that `lint` and `check` always apply, following [`rules/cost-and-models.md`](../../rules/cost-and-models.md): Grok/xAI never; by default, only `openrouter/…` and `nvidia/…` routes listed in the evidenced verified-free allowlist (`free_routes`); naming is never evidence, so a `:free` suffix or any slug pattern is not treated as free; an API key or a catalog entry does not authorize spending. The manifest and the presets `render` generates keep rule 1 unchanged: scalar `model`, no model arrays, no paid fallback. A route from another provider is accepted by `check` only when the user declared that provider in their local billing declaration (§4.1); `lint` of the manifest itself stays on the default.
 - No secrets: `lint` rejects keys such as `token`, `key`, `authorization` and values shaped like credentials. The tool never reads `auth.json`, `service.json`, `.env`, keys or tokens, and never prints Authorization headers.
+
+### 4.1 Provider and billing policy
+
+This policy applies to any user of `oc-check`.
+
+1. **Default: rule 1, unchanged.** The default is [`rules/cost-and-models.md`](../../rules/cost-and-models.md) rule 1 exactly as written: only routes verified free at adoption time. Rule 1 keeps governing cstack's shipped presets and the `preset-policy` CI check. `billing.yaml` never relaxes rule 1 for shipped presets or CI.
+2. **Per-user declaration.** The user declares providers in `~/.config/cstack/billing.yaml`, outside this repository and outside any project. It holds no secrets: only a provider name and a type, `subscription` or `paid-accepted`. It is a per-user local declaration, evaluated **only by `oc-check`**. Generic example:
+
+   ```yaml
+   # ~/.config/cstack/billing.yaml — generic example, no secrets
+   providers:
+     openai: subscription
+     anthropic: paid-accepted
+   ```
+
+3. **`paid-accepted` is explicit.** When any entry of any role's chain uses a provider declared `paid-accepted`, `oc-check` prints one warning line on every launch saying that this chain costs money. The check still passes (exit 0) if everything else matches.
+4. **Whole chain.** `oc-check` validates the whole chain of every role: the primary model and each fallback. A provider that is neither declared in `billing.yaml` nor a verified-free route stops the check with exit 12 (provider or policy). If a user's local preset has a chain, every entry is validated. This does not change rule 1 for shipped presets, where model arrays stay rejected.
+5. **Missing file.** If `billing.yaml` is missing, `oc-check` stops with exit 12, prints the path `~/.config/cstack/billing.yaml` and the exact line to paste, for example `providers: {}` (the strict default), and never asks interactively.
+6. **The declaration is the user's word.** `oc-check` does not verify it, because it never reads `auth.json`. If you declare `subscription` and use a paid key, the check does not protect you.
+
+Other rules that still apply: Grok/xAI is never allowed, declared or not (rule 3). `deny` patterns in the manifest still apply. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. Only declared providers outside the verified-free routes are accepted; nothing is inferred from a route name (rule 2).
+
+Format note: the manifest is TOML because YAML would need a third-party library (§3). `billing.yaml` is YAML by this decision, so `oc-check` reads only the small subset it needs (a `providers` mapping of name to type) with the standard library, and rejects anything outside that subset (B6). See §10, question 7.
 
 ## 5. Interface
 
@@ -114,7 +137,7 @@ oc-check rollback      --file <path> [--apply]
 oc-check report        [--since <date>] [--project <p>]      # read-only; outputs JSON for the dashboard
 ```
 
-Exit codes (the implementation may adjust the numbers but must document them): 0 ok · 2 pending diff (`render` without `--apply`) · 10 manifest or config · 11 the directory belongs to no project · 12 provider or policy · 13 the primary agent is not `orchestrator` · 14 model differs from the expected one · 15 generated file or pointer does not match the manifest · 16 could not determine (`debug agents` failed, timed out or the format is not recognized) · 20 restart-guard: there are active sessions · 21 invalid override · 30 render: unaccepted hand edits · 31 render: would remove a preset still referenced · 40 drift.
+Exit codes (the implementation may adjust the numbers but must document them): 0 ok · 2 pending diff (`render` without `--apply`) · 10 manifest or config (including a malformed `billing.yaml`) · 11 the directory belongs to no project · 12 provider or policy · 13 the primary agent is not `orchestrator` · 14 model differs from the expected one · 15 generated file or pointer does not match the manifest · 16 could not determine (`debug agents` failed, timed out or the format is not recognized) · 20 restart-guard: there are active sessions · 21 invalid override · 30 render: unaccepted hand edits · 31 render: would remove a preset still referenced · 40 drift.
 
 ## 6. Acceptance criteria
 
@@ -123,7 +146,7 @@ Each one is verifiable by a test or by a command with observable output.
 **Manifest**
 
 - **M1.** `lint` exits 10 if a required field is missing, there is an unknown key, `schema` is higher than supported, there are more than 3 variants, or a variant references a role that does not exist.
-- **M2.** `lint` rejects secrets (key names and values shaped like credentials), any Grok/xAI model, any model array, any route outside `openrouter/…` and `nvidia/…`, and any OpenRouter or NVIDIA route that is not in the evidenced `free_routes` allowlist. A `:free` suffix does not make a route acceptable.
+- **M2.** `lint` rejects secrets (key names and values shaped like credentials), any Grok/xAI model, any model array, any route outside `openrouter/…` and `nvidia/…`, and any OpenRouter or NVIDIA route that is not in the evidenced `free_routes` allowlist. A `:free` suffix does not make a route acceptable. `lint` checks the manifest against the default (rule 1); the user's `billing.yaml` is evaluated only by `check` (§4.1).
 - **M3.** `lint` rejects a preset or variant that uses a provider outside `allowed_providers` of any project that uses it.
 - **M4.** `revision` is required and cannot decrease relative to the stored state; if it decreases, `lint` fails with exit 10 (manifest or config).
 - **M5.** A project declares the machines where it applies; rendering for another machine writes nothing for that project.
@@ -134,13 +157,25 @@ Each one is verifiable by a test or by a command with observable output.
 - **C2.** The task type is optional; if missing, the base preset applies. A variant the project does not allow exits 12 (provider or policy) with a clear message. The **combination** of project + task type is validated.
 - **C3.** Runs `opencode debug agents` in that directory, with its own timeout (the macOS machine has no `timeout` command). If it fails, times out or the format is not recognized, it exits 16. There is no fallback to reading only the files.
 - **C4.** Exits 13 if the primary agent is not the expected one (`orchestrator`, never `build`).
-- **C5.** Exits 12 if any model of any role comes from a provider that is not allowed, is in `deny`, or breaks the hard policy. It lists role, model and rule.
+- **C5.** Exits 12 if any model of any role comes from a provider that is not allowed, is in `deny`, or breaks the hard policy. It lists role, model and rule. "Allowed" follows §4.1: a verified-free route, or a provider the user declared in `billing.yaml`. The whole chain of every role is validated (B3).
 - **C6.** Exits 14 if the primary model of any role differs from the one expected for that project and variant. The message shows expected vs. resolved.
 - **C7.** Exits 15 if the pointer nearest to the directory or the generated global json does not match what the manifest would render (compares normalized content, not formatting).
 - **C8.** If the pointer changed after the service cached that directory, `debug agents` shows the old models and the check exits 14. The message suggests restarting the service **after restart-guard**. It restarts nothing.
 - **C9.** A research-type variant validates the manifest's `require` rule (the synthesis role resolves to the route the manifest requires). Otherwise it exits 14.
 - **C10.** Runs `debug agents` and changes no config file. It only writes the log.
 - **C11.** On success it prints one short line (project, variant, preset, models per role) and exits 0.
+
+**Provider and billing declaration** (§4.1; `check`)
+
+- **B1.** With no declared providers (`providers: {}`), only verified-free routes pass, exactly as rule 1.
+- **B2.** `check` reads `~/.config/cstack/billing.yaml`. If it is missing, it exits 12, prints that path and the exact line to paste (for example `providers: {}`), and never prompts. A test checks that stdin is not read.
+- **B3.** `check` validates the primary model and every fallback of every role. An undeclared provider that is not a verified-free route, in the primary or in any fallback position, exits 12 and names the role, the position (primary or fallback index) and the provider.
+- **B4.** A provider declared `subscription` or `paid-accepted` is accepted for that user's local presets. A type other than those two exits 12 and names the provider and the invalid type.
+- **B5.** If any chain entry uses a `paid-accepted` provider, `check` prints exactly one warning line per launch saying the chain costs money, and exits 0 if everything else matches. `subscription` alone prints no cost warning.
+- **B6.** A malformed `billing.yaml` (syntax error, a top-level key other than `providers`, `providers` not a mapping, duplicate provider, or a value that is not a string) exits 10 (manifest or config) with a message naming the problem. It never falls back to the default.
+- **B7.** `billing.yaml` with secrets (keys such as `token`, `key`, `authorization`, or credential-shaped values) exits 10. `check` never reads `auth.json` to confirm a declaration.
+- **B8.** Grok/xAI stays rejected with exit 12 even if declared in `billing.yaml`.
+- **B9.** The billing declaration changes nothing for cstack's shipped presets or the `preset-policy` CI check, which keep rule 1 unchanged.
 
 **Restart guard** (`oc-check restart-guard`)
 
@@ -215,6 +250,12 @@ Each one is verifiable by a test or by a command with observable output.
 - **`debug agents` output changes with a new version:** it fails with 16, it does not pass by mistake. Slim 3.0.9 and future OpenCode versions require recapturing fixtures.
 - **Manifest with a machine that does not exist or a disconnected machine:** `drift` and `render` warn and continue with the others.
 - **A frequent override** is a sign that the rule is wrong: `report` counts overrides by reason.
+- **Missing `billing.yaml`:** `check` stops with exit 12 and prints the path and the line to paste; it never asks (B2).
+- **Unknown billing type** (for example `free` or `paid`): exit 12 (B4).
+- **Undeclared provider in a fallback:** the primary is fine but a fallback uses an undeclared, non-free provider; exit 12, naming the fallback position (B3).
+- **`paid-accepted` in the chain:** one warning line per launch; the launch is not blocked by the warning (B5).
+- **Malformed `billing.yaml`:** exit 10, no fallback to the default (B6).
+- **Declared `subscription` with a paid key:** not detected; the declaration is the user's word (§4.1 point 6).
 - **Possible improvements:** automatic `drift` when a TUI starts, a `cstack-launch` hook that calls `oc-check` on its own, and a dashboard notice when a project has gone days without checks.
 
 ## 8. Delivery in small slices (each ends in a PR ready for review)
@@ -224,7 +265,7 @@ One parent issue and one slice per PR, in this order:
 - **P0** docs: `docs/specs/0004-oc-check.md`, the reference line in spec 0003 §5.1 and the generic example manifest. No code.
 - **P1** capture real outputs on both machines (with the owner's OK) and sanitized fixtures.
 - **P2** manifest schema and `lint`.
-- **P3** `check` and the log.
+- **P3** `check`, the billing declaration (§4.1) and the log.
 - **P4** `restart-guard`.
 - **P5** `render` (diff, backup, apply, rollback, variants).
 - **P6** `drift`.
@@ -249,6 +290,8 @@ One parent issue and one slice per PR, in this order:
 4. **Python on the macOS machine:** if it lacks `tomllib`, TOML with a fixed minimum version, or JSON for the manifest? TOML with a fixed minimum is recommended.
 5. **Manifest repository:** private and local, with no remote and no push; its location is decided in [#38](https://github.com/crisesarmiento/cstack/issues/38).
 6. Failed launches also write a log line, so error and retry rates are available; logging only successes is the alternative.
+7. **`billing.yaml` format:** YAML needs a parser, and cstack uses the standard library only. Options: accept only the small subset `oc-check` needs with a minimal standard-library reader (recommended), or use TOML (`billing.toml`) like the manifest.
+8. **Missing `billing.yaml` with only verified-free routes:** this spec stops with exit 12 in every case, as decided. An alternative is to require the file only when a chain uses a provider outside the verified-free routes.
 
 ## 11. Phase 2 (do not implement yet)
 
