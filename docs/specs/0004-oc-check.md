@@ -121,7 +121,7 @@ This policy applies to any user of `oc-check`.
 5. **Missing file.** If `billing.yaml` is missing, `oc-check` stops with exit 12, prints the path `~/.config/cstack/billing.yaml` and the exact line to paste, for example `providers: {}` (the strict default), and never asks interactively.
 6. **The declaration is the user's word.** `oc-check` does not verify it, because it never reads `auth.json`. If you declare `subscription` and use a paid key, the check does not protect you.
 
-Other rules that still apply: Grok/xAI is never allowed, declared or not (rule 3). `deny` patterns in the manifest still apply. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. Only declared providers outside the verified-free routes are accepted; nothing is inferred from a route name (rule 2).
+Other rules that still apply: Grok/xAI is never allowed, declared or not (rule 3). `deny` patterns in the manifest still apply. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. Only declared providers outside the verified-free routes are accepted; nothing is inferred from a route name (rule 2).
 
 Format note: the manifest is TOML because YAML would need a third-party library (§3). `billing.yaml` is YAML by this decision, so `oc-check` reads only the small subset it needs (a `providers` mapping of name to type) with the standard library, and rejects anything outside that subset (B6). See §10, question 7.
 
