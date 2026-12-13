@@ -9,7 +9,7 @@
 
 A small tool, `oc-check`, with these parts and a single source of truth:
 
-1. **Manifest** (`manifest.toml`): the only file edited by hand. It declares machines, presets, task-type variants, projects and allowed providers.
+1. **Manifest** (`manifest.toml`): the only file edited by hand for presets and projects. It declares machines, presets, task-type variants, projects and allowed providers. The user's billing declaration, `~/.config/cstack/billing.yaml` (outside this repository), is also edited by hand (§4.1).
 2. **Generator** (`oc-check render`): produces, from the manifest, the `presets`/`preset` section of `~/.config/opencode/oh-my-opencode-slim.json` and the per-project `.opencode/oh-my-opencode-slim.json` pointers. By default it only shows the diff. It writes only with `--apply`, and always with a backup.
 3. **Launch check** (`oc-check <dir> [task-type]`): validates that the generated files match the manifest and that `opencode debug agents` in that directory matches what is allowed. If not, it exits non-zero and the bot does not launch. If it matches, it writes one line to the log.
 4. **Restart guard** (`oc-check restart-guard`): before the OpenCode service is restarted, it lists sessions and refuses if any is active.
@@ -41,7 +41,7 @@ Why the manifest lives in a private repository and not in cstack:
 - It must be a git repository (history, `revision`, rollback with `git revert`). Decision: the real manifest lives in a **private, local git repository with no push**; pushing it anywhere is the owner's decision. cstack ships only a **generic example manifest** as a test fixture.
 - It never stores secrets: `lint` rejects key names and values shaped like credentials.
 
-Format: **TOML** (as in spec 0003; `tomllib` is in the standard library). YAML needs a third-party dependency, and the cstack rule is no third-party dependencies. If the Python on the macOS machine lacks `tomllib` (3.11+), the owner decides (see §10).
+Format: **TOML** (as in spec 0003; `tomllib` is in the standard library). A general YAML parser would need a third-party dependency, and the cstack rule is no third-party dependencies; `oc-check` parses only the small flat subset of YAML that `billing.yaml` needs, with the standard library, and rejects anything else as malformed (exit 10; §4.1). If the Python on the macOS machine lacks `tomllib` (3.11+), the owner decides (see §10).
 
 ## 4. Manifest
 
@@ -106,7 +106,7 @@ Manifest rules:
 
 This policy applies to any user of `oc-check`.
 
-1. **Default: rule 1, unchanged.** The default is [`rules/cost-and-models.md`](../../rules/cost-and-models.md) rule 1 exactly as written: only routes verified free at adoption time. Rule 1 keeps governing cstack's shipped presets and the `preset-policy` CI check. `billing.yaml` never relaxes rule 1 for shipped presets or CI.
+1. **Default: rule 1, unchanged.** The default is [`rules/cost-and-models.md`](../../rules/cost-and-models.md) rule 1 exactly as written: only routes verified free at adoption time. Rule 1 keeps governing cstack's shipped presets and the `preset-policy` CI check. `billing.yaml` never relaxes rule 1 for shipped presets or CI. `rules/cost-and-models.md` intentionally does not describe the local `billing.yaml` exception, because rule 1 governs automatic chains in shipped presets and CI, which `billing.yaml` never relaxes (B9). This section is the single source of truth for the provider policy, which the launcher's pre-launch check also applies (spec 0003 §2).
 2. **Per-user declaration.** The user declares providers in `~/.config/cstack/billing.yaml`, outside this repository and outside any project. It holds no secrets: only a provider name and a type, `subscription` or `paid-accepted`. It is a per-user local declaration, evaluated **only by `oc-check`**. Generic example:
 
    ```yaml
@@ -118,12 +118,12 @@ This policy applies to any user of `oc-check`.
 
 3. **`paid-accepted` is explicit.** When any entry of any role's chain uses a provider declared `paid-accepted`, `oc-check` prints one warning line on every launch saying that this chain costs money. The check still passes (exit 0) if everything else matches.
 4. **Whole chain.** `oc-check` validates the whole chain of every role: the primary model and each fallback. A provider that is neither declared in `billing.yaml` nor a verified-free route stops the check with exit 12 (provider or policy). If a user's local preset has a chain, every entry is validated. This does not change rule 1 for shipped presets, where model arrays stay rejected.
-5. **Missing file.** If `billing.yaml` is missing, `oc-check` stops with exit 12, prints the path `~/.config/cstack/billing.yaml` and the exact line to paste, for example `providers: {}` (the strict default), and never asks interactively.
+5. **Missing file (decided).** If `billing.yaml` is missing, `oc-check` stops with exit 12, prints the path `~/.config/cstack/billing.yaml` and the exact line to paste, for example `providers: {}` (the strict default), and never asks interactively. This applies even when every route in the chain is verified free: an explicit declaration is always required, so the user's billing choice is recorded rather than assumed.
 6. **The declaration is the user's word.** `oc-check` does not verify it, because it never reads `auth.json`. If you declare `subscription` and use a paid key, the check does not protect you.
 
 Other rules that still apply: Grok/xAI is never allowed, declared or not (rule 3). `deny` patterns in the manifest still apply. A project's `allowed_providers` in the manifest lists the default providers; for `check`, it is extended by the providers that user declared in `billing.yaml`. Only declared providers outside the verified-free routes are accepted; nothing is inferred from a route name (rule 2).
 
-Format note: the manifest is TOML because YAML would need a third-party library (§3). `billing.yaml` is YAML by this decision, so `oc-check` reads only the small subset it needs (a `providers` mapping of name to type) with the standard library, and rejects anything outside that subset (B6). See §10, question 7.
+Format note: `billing.yaml` is YAML by this decision. `oc-check` parses only the small flat subset of YAML it needs (comments, a `providers` mapping, and `name: type` lines) with the standard library, and rejects anything else as malformed with exit 10 (B6). See §10, question 7.
 
 ## 5. Interface
 
@@ -213,7 +213,7 @@ Each one is verifiable by a test or by a command with observable output.
 - **L2.** Schema (`schema = 1`); all fields present, `null` if not applicable:
   - `ts` (RFC 3339 with offset), `machine`, `event` (`check` | `restart-guard` | `render` | `rollback` | `drift`), `result` (`ok` | `fail` | `override`), `exit_code`, `reason` (short code and text), `launcher` (bot or `manual`), `dir`, `project`, `task_type`.
   - `issue`: `{"tracker": "github" | "jira", "id": "<n or key>"}` or `null` if unknown. Jira uses keys like `PROJ-123`.
-  - `preset` (resolved), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (per role: the resolved model), `duration_ms`, `override_reason`.
+  - `preset` (resolved), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (per role: the resolved model and the full validated chain, primary plus fallbacks), `duration_ms`, `override_reason`.
 - **L3.** Location: `$XDG_STATE_HOME/oc-check/` or `~/.local/state/oc-check/`, one file per month (`log-YYYY-MM.jsonl`), directory 0700 and files 0600. Append-only; the tool never edits or deletes lines.
 - **L4.** The log contains no prompts, no config file contents, no secrets and no headers. `reason` is sanitized. A test verifies this with a token-like string in the environment.
 - **L5.** If the log cannot be written, `check` **fails** (nothing is launched without a trace) with a clear message. `restart-guard` only warns in that case.
@@ -291,7 +291,6 @@ One parent issue and one slice per PR, in this order:
 5. **Manifest repository:** private and local, with no remote and no push; its location is decided in [#38](https://github.com/crisesarmiento/cstack/issues/38).
 6. Failed launches also write a log line, so error and retry rates are available; logging only successes is the alternative.
 7. **`billing.yaml` format:** YAML needs a parser, and cstack uses the standard library only. Options: accept only the small subset `oc-check` needs with a minimal standard-library reader (recommended), or use TOML (`billing.toml`) like the manifest.
-8. **Missing `billing.yaml` with only verified-free routes:** this spec stops with exit 12 in every case, as decided. An alternative is to require the file only when a chain uses a provider outside the verified-free routes.
 
 ## 11. Phase 2 (do not implement yet)
 

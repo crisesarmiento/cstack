@@ -31,7 +31,7 @@ v1 agents: OpenCode via Orca. The agent id (`opencode` or another shim) and the 
 Model: by default **`--model` is not passed**. It is passed only if the project config sets `agent.model` (and optionally `agent.effort`). While §5.1 is in force, an OpenCode TUI launch never passes `--model`, even if the config names one. Policy, checked by `lint` and again just before launch:
 
 - Grok never joins automatic chains.
-- Only OpenRouter and NVIDIA routes verified free and recorded in the evidenced allowlist; a `:free` suffix is not evidence that a route is free. No paid fallback.
+- Provider policy: the launcher's pre-launch check applies the same policy as `oc-check`, defined in [spec 0004 §4.1](0004-oc-check.md#41-provider-and-billing-policy), which is its single source of truth. By default ([rule 1](../../rules/cost-and-models.md)) only OpenRouter and NVIDIA routes verified free and recorded in the evidenced allowlist are allowed; a `:free` suffix is not evidence that a route is free. Providers the user declared in `~/.config/cstack/billing.yaml` are allowed according to their type (`subscription` or `paid-accepted`). cstack's shipped presets and CI are unchanged.
 - An API key or a catalog entry does not authorize spending.
 - An empty `policy.model_allowlist` means the default model only.
 

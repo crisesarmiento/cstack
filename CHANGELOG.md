@@ -8,7 +8,7 @@ All notable changes to cstack are documented here. The format follows
 
 ### Added
 
-- Design for `oc-check`, a tool that verifies OpenCode/oh-my-opencode-slim presets against a manifest: proposal only, documentation, no implementation. Adds spec 0004 and a one-line reference in spec 0003 §5.1 ([#38](https://github.com/crisesarmiento/cstack/issues/38)).
+- Design for `oc-check`, a tool that verifies OpenCode/oh-my-opencode-slim presets against a manifest: proposal only, documentation, no implementation. Adds spec 0004, including its provider and billing policy (§4.1, the user's local `billing.yaml` declaration), a one-line reference in spec 0003 §5.1, and aligns the spec 0003 §2 provider policy with spec 0004 §4.1 ([#38](https://github.com/crisesarmiento/cstack/issues/38)).
 - Mechanical CI checks for personal paths in tracked files and pinned consumer
   skill locks, contents, modes and relative symlinks, with offline regression
   fixtures and documented local commands
