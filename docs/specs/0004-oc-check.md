@@ -1,253 +1,264 @@
-# oc-check: propuesta de issue (v3, con manifiesto, variantes por tipo de tarea y métricas)
+# Spec: `oc-check`, OpenCode preset verification against a manifest
 
-- **Fecha:** 2026-12-13 (America/Cordoba)
-- **Autor:** Tuner (product owner), revisado por Cristian.
+- **Date:** 2026-12-13 (America/Cordoba)
 - **Issue:** [#38](https://github.com/crisesarmiento/cstack/issues/38)
-- **Estado:** propuesta aprobada (diseño C). Esta PR agrega solo documentación. No se implementó nada, no se lanzó ningún agente, no se tocó ninguna config.
-- **Contexto:** Cristian eligió el diseño C el 2026-12-13. Hoy un reinicio del servicio de la Mac cortó un trabajo largo con la CPU baja, y el 2026-11-22 el `sol-default` de la Mac difería del del Omarchy.
+- **Status:** proposal, not implemented. This pull request adds documentation only. Nothing is built, installed or launched here.
+- **Authors:** product owner, reviewed by the repository owner
+- **Context:** the repository owner chose design C on 2026-12-13.
 
-## 1. Qué
+## 1. What it is
 
-Una herramienta chica, `oc-check`, con estas piezas y una fuente única:
+A small tool, `oc-check`, with these parts and a single source of truth:
 
-1. **Manifiesto** (`manifest.toml`): lo único que se edita a mano. Declara máquinas, presets, variantes por tipo de tarea, proyectos y proveedores permitidos.
-2. **Generador** (`oc-check render`): produce desde el manifiesto la sección `presets`/`preset` de `~/.config/opencode/oh-my-opencode-slim.json` y los punteros `.opencode/oh-my-opencode-slim.json` por proyecto. Por defecto solo muestra el diff. Escribe únicamente con `--apply`, y siempre con backup.
-3. **Chequeo de lanzamiento** (`oc-check <dir> [tipo-de-tarea]`): valida que los archivos generados coincidan con el manifiesto y que `opencode debug agents` en ese directorio coincida con lo permitido. Si no, sale distinto de 0 y el bot no lanza. Si coincide, deja una línea en el log.
-4. **Guardia de reinicio** (`oc-check restart-guard`): antes de reiniciar el servicio de OpenCode lista las sesiones y se niega si hay alguna activa.
-5. **Extra (opcional)**: `oc-check drift` compara preset y sha entre máquinas. Y el log jsonl alimenta el tablero y las métricas (§7, §8).
+1. **Manifest** (`manifest.toml`): the only file edited by hand. It declares machines, presets, task-type variants, projects and allowed providers.
+2. **Generator** (`oc-check render`): produces, from the manifest, the `presets`/`preset` section of `~/.config/opencode/oh-my-opencode-slim.json` and the per-project `.opencode/oh-my-opencode-slim.json` pointers. By default it only shows the diff. It writes only with `--apply`, and always with a backup.
+3. **Launch check** (`oc-check <dir> [task-type]`): validates that the generated files match the manifest and that `opencode debug agents` in that directory matches what is allowed. If not, it exits non-zero and the bot does not launch. If it matches, it writes one line to the log.
+4. **Restart guard** (`oc-check restart-guard`): before the OpenCode service is restarted, it lists sessions and refuses if any is active.
+5. **Optional extras**: `oc-check drift` compares preset and sha across machines. The jsonl log feeds the dashboard and the metrics (§6).
 
-Regla de base: `oc-check` **no reinicia nada y no lanza nada**. Valida y escribe su propio log. Solo `render --apply` escribe config, y solo con OK de Cristian.
+Ground rule: `oc-check` **never restarts anything and never launches anything**. It validates and writes its own log. Only `render --apply` writes config, and only with the owner's OK.
 
-## 2. Por qué
+## 2. Why
 
-- Un preset mal resuelto cuesta una ronda de trabajo entera, y nadie lo ve: la barra lateral del TUI muestra el preset nuevo mientras el servicio sigue corriendo con los modelos viejos.
-- Hoy el preset vive en tres lugares (json global, punteros por proyecto, tablero) y se edita a mano en cada máquina. Por eso se desincronizan. Con el manifiesto hay una sola copia que se edita.
-- Cristian aprueba cada cambio de config: el generador muestra el diff y no aplica sin la bandera.
-- Reiniciar el servicio corta sesiones y la CPU no dice si hay trabajo corriendo. Hace falta una regla que se cumpla sola y no una advertencia en un perfil.
-- Sin datos del uso real no se puede decidir por proyecto. El log da costo por issue cerrado, reintentos, CI en rojo y reverts (§8).
+- A wrongly resolved preset costs a whole round of work, and nobody sees it: the TUI sidebar shows the new preset while the service keeps running with the old models.
+- Today the preset lives in three places (global json, per-project pointers, dashboard) and is edited by hand on each machine, so they drift apart. With the manifest there is a single copy to edit.
+- The owner approves every config change: the generator shows the diff and does not apply it without the flag.
+- Restarting the service cuts sessions, and CPU usage does not tell whether work is running. The rule needs to enforce itself rather than live as a warning in a profile.
+- Without data on real usage, decisions cannot be made per project. The log gives cost per closed issue, retries, red CI and reverts (§6).
 
-## 3. Dónde vive (recomendación)
+## 3. Where it lives
 
-**Herramienta en cstack, como spec nueva `docs/specs/0004-oc-check.md`. Manifiesto en un repo privado aparte. No como ticket dentro de la 0003.**
+**The tool lives in cstack, as a new spec `docs/specs/0004-oc-check.md`. The manifest lives in a separate private repository. It is not a ticket inside spec 0003.**
 
-Por qué no bajo la 0003:
-- La 0003 §1 dice que el launcher **nunca instala ni edita config de OpenCode**, carga **un solo archivo por proyecto**, sin `include` ni defaults globales, y no mezcla proyectos ni clientes. El generador y el manifiesto único rompen las tres cosas. Meterlo ahí obliga a cambiar el contrato del launcher.
-- Lo que sí comparten: el lanzador debe llamar a `oc-check` antes de mandar el prompt. En la 0003 §5.1 (verificar agente y modelo con `sqlite` y la pantalla) se agrega, en el PR de docs, una línea que diga que `oc-check` corre antes, y que §5.1 sigue como segunda verificación sobre la sesión ya creada. Es una referencia, no una fusión.
-- Mismas convenciones que la 0003 §6: primero issue y PR **solo de docs**, instalación por **tag exacto**, Python con solo la biblioteca estándar, ejemplos genéricos en el repo.
+Why not under spec 0003:
 
-Por qué el manifiesto en un repo privado y no en cstack:
-- cstack es **público**. El manifiesto nombra proyectos de clientes, rutas y usuarios por máquina. Además cstack ya tiene un check que rechaza rutas personales (issue #30).
-- Debe ser un repo git (historial, `revision`, rollback con `git revert`). Propongo un repo **privado y local primero** (por ejemplo `~/Projects/opencode-config` en el Omarchy), sin push hasta que Cristian lo decida. Cierra además el pendiente de commitear los `opencode.json`.
-- Nunca guarda secretos: `lint` rechaza nombres de clave y valores con forma de credencial.
-- En cstack va un manifiesto **genérico de ejemplo** como fixture de pruebas.
+- Spec 0003 §1 says the launcher **never installs or edits OpenCode configuration**, loads **one configuration file per project**, with no `include` and no global defaults, and does not mix projects or clients. The generator and the single manifest break all three. Putting it there would force a change to the launcher contract.
+- What they share: the launcher must call `oc-check` before sending the prompt. Spec 0003 §5.1 (verify agent and model with `sqlite` and the screen) gains, in the docs pull request, one line saying that `oc-check` runs first, and that §5.1 remains the second check on the session already created. It is a reference, not a merge.
+- Same conventions as spec 0003 §6: issue and **docs-only** pull request first, installation by **exact tag**, Python standard library only, generic examples in the repository.
 
-Formato: **TOML** (como la 0003; `tomllib` es de la biblioteca estándar). YAML necesita una dependencia de terceros, y la regla de cstack es sin terceros. Si el Python de la Mac no trae `tomllib` (3.11+), se decide con Cristian (ver §10).
+Why the manifest lives in a private repository and not in cstack:
 
-## 4. Manifiesto
+- cstack is **public**. The manifest names client projects, paths and users per machine. cstack also has a check that rejects personal paths ([#30](https://github.com/crisesarmiento/cstack/issues/30)).
+- It must be a git repository (history, `revision`, rollback with `git revert`). Decision: the real manifest lives in a **private, local git repository with no push**; pushing it anywhere is the owner's decision. cstack ships only a **generic example manifest** as a test fixture.
+- It never stores secrets: `lint` rejects key names and values shaped like credentials.
 
-Un archivo, versionado: `schema = 1` (formato; la herramienta se niega a leer uno mayor) y `revision` (entero que sube en cada cambio). Forma orientativa; los nombres exactos los fija la implementación.
+Format: **TOML** (as in spec 0003; `tomllib` is in the standard library). YAML needs a third-party dependency, and the cstack rule is no third-party dependencies. If the Python on the macOS machine lacks `tomllib` (3.11+), the owner decides (see §10).
+
+## 4. Manifest
+
+One versioned file: `schema = 1` (format; the tool refuses to read a higher one) and `revision` (an integer that increases on every change). The shape is indicative; the implementation fixes the exact names.
 
 ```toml
 schema = 1
 revision = 1
 
-[machines.omarchy]            # nombres y usuarios son de ejemplo: los reales van solo en el repo privado
+[machines.omarchy]            # machine names and users are examples: the real ones live only in the private repo
 os = "linux"
-user = "<usuario>"
+user = "<user>"
 slim_config = "~/.config/opencode/oh-my-opencode-slim.json"
 service_match = ["opencode serve --service"]
 [machines.mac]
 os = "macos"
-user = "<usuario>"
+user = "<user>"
 slim_config = "~/.config/opencode/oh-my-opencode-slim.json"
 service_match = ["opencode-cli serve", "opencode serve --service"]
 
 [presets.default-2026-12-13]
 primary_agent = "orchestrator"
 [presets.default-2026-12-13.roles.orchestrator]
-models = [{ id = "openai/gpt-6.2-sol", variant = "medium" }, { id = "claude-code/claude-sonnet-5-5", variant = "medium" }]
+models = [{ id = "openai/gpt-6.2-sol", variant = "medium" }, { id = "claude-code/claude-sonnet-5-5", variant = "medium" }]   # model ids are examples
 skills = ["*"]
-# ... oracle, fixer, explorer, designer; también orchestratorPrompt por rol si existe
+# ... oracle, fixer, explorer, designer; also orchestratorPrompt per role if present
 
-# Variantes por tipo de tarea: PARCHES sobre el preset base del proyecto, no presets completos.
+# Task-type variants: PATCHES over the project's base preset, not full presets.
 [variants.diseno]
-description = "sube solo el designer"
+description = "raises only the designer"
 [variants.diseno.roles.designer]
-models = [{ id = "openai/gpt-6.3-astra", variant = "high" }]
+models = [{ id = "openai/gpt-6.3-astra", variant = "high" }]   # model ids are examples
 
 [variants.mecanico]
-description = "todo más barato"
-# parche explícito por rol, sin magia
+description = "everything cheaper"
+# explicit patch per role, no magic
 
 [variants.investigacion]
-description = "la síntesis exige Opus"
+description = "the synthesis requires Opus"
 [variants.investigacion.require]
-"<rol de la síntesis>" = "claude-code/claude-opus-5-5"   # el rol lo confirma Cristian (§10)
+"<synthesis role>" = "claude-code/claude-opus-5-5"   # model ids are examples; the role is confirmed by the owner (§10)
 
-[projects.<proyecto>]
-paths = ["~/Projects/<proyecto>", "~/orca/workspaces/<proyecto>"]   # incluye worktrees
+[projects.<project>]
+paths = ["~/Projects/<project>", "~/orca/workspaces/<project>"]   # includes worktrees
 preset = "default-2026-12-13"
 allowed_providers = ["openai", "claude-code"]
-free_routes = []                    # lista explícita de rutas gratis de OpenRouter/NVIDIA permitidas
-deny = ["grok/*", "xai/*"]          # Grok nunca; más patrones por proyecto
-variants = ["diseno", "mecanico"]   # cuáles se permiten en este proyecto
+free_routes = []                    # explicit list of allowed free OpenRouter/NVIDIA routes
+deny = ["grok/*", "xai/*"]          # Grok never; plus per-project patterns
+variants = ["diseno", "mecanico"]   # which variants are allowed in this project
 machines = ["omarchy", "mac"]
 ```
 
-Reglas del manifiesto:
-- Solo **2 o 3 variantes**. `lint` falla si hay más de 3. No hay matriz proyecto × tarea: la variante es un parche sobre el preset base de *ese* proyecto.
-- Una variante solo toca `models`, `variant` y `skills` de roles que ya existen. No agrega proveedores fuera de `allowed_providers` del proyecto.
-- El generador materializa cada combinación usada como un preset derivado llamado `<base>--<variante>` dentro del json global. Los punteros de proyecto apuntan al base. El de una variante vive en el **worktree** del ticket (un ticket = un worktree), ignorado con `.git/info/exclude`.
-- Política dura que `lint` y `check` aplican siempre: Grok nunca; OpenRouter solo con sufijo `:free` y sin respaldo pago; NVIDIA solo rutas de `free_routes`; una clave API o un catálogo no autorizan gasto.
-- Sin secretos: `lint` rechaza claves como `token`, `key`, `authorization` y valores con forma de credencial. La herramienta nunca lee `auth.json`, `service.json`, `.env`, llaves ni tokens, ni imprime encabezados Authorization.
+Manifest rules:
 
-## 5. Interfaz
+- Only **2 or 3 variants**. `lint` fails if there are more than 3. There is no project × task matrix: a variant is a patch over *that* project's base preset.
+- A variant only touches `models`, `variant` and `skills` of roles that already exist. It adds no providers outside the project's `allowed_providers`.
+- The generator materializes each used combination as a derived preset named `<base>--<variant>` inside the global json. Project pointers point to the base. A variant's pointer lives in the ticket's **worktree** (one ticket = one worktree), ignored through `.git/info/exclude`.
+- Hard policy that `lint` and `check` always apply: Grok never; OpenRouter only with the `:free` suffix and no paid fallback; NVIDIA only routes in `free_routes`; an API key or a catalog entry does not authorize spending.
+- No secrets: `lint` rejects keys such as `token`, `key`, `authorization` and values shaped like credentials. The tool never reads `auth.json`, `service.json`, `.env`, keys or tokens, and never prints Authorization headers.
+
+## 5. Interface
 
 ```
 oc-check lint          --manifest <toml>
-oc-check render        --manifest <toml> --machine <m> [--project <p>] [--task <variante>] [--apply] [--prune]
-oc-check <dir> [tipo-de-tarea] [--launcher <bot>] [--issue <id>] [--manifest <toml>]   # atajo de: oc-check check
-oc-check restart-guard [--override --reason "<texto>"] [--manifest <toml>]
-oc-check drift         --manifest <toml> [--against <archivo-de-otra-máquina>]
-oc-check rollback      --file <ruta> [--apply]
-oc-check report        [--since <fecha>] [--project <p>]      # solo lectura; sale como JSON para el tablero
+oc-check render        --manifest <toml> --machine <m> [--project <p>] [--task <variant>] [--apply] [--prune]
+oc-check <dir> [task-type] [--launcher <bot>] [--issue <id>] [--manifest <toml>]   # shortcut for: oc-check check
+oc-check restart-guard [--override --reason "<text>"] [--manifest <toml>]
+oc-check drift         --manifest <toml> [--against <other-machine-file>]
+oc-check rollback      --file <path> [--apply]
+oc-check report        [--since <date>] [--project <p>]      # read-only; outputs JSON for the dashboard
 ```
 
-Salidas (la implementación puede ajustar números pero debe documentarlos): 0 ok · 2 hay diff pendiente (render sin `--apply`) · 10 manifiesto o config · 11 el directorio no pertenece a ningún proyecto · 12 proveedor o política · 13 el agente primario no es `orchestrator` · 14 modelo distinto del esperado · 15 archivo generado o puntero no coincide con el manifiesto · 16 no se pudo determinar (`debug agents` falló, venció el tiempo o el formato no se reconoce) · 20 restart-guard: hay sesiones activas · 21 override inválido · 30 render: ediciones a mano sin aceptar · 31 render: quitaría un preset todavía referenciado · 40 drift.
+Exit codes (the implementation may adjust the numbers but must document them): 0 ok · 2 pending diff (`render` without `--apply`) · 10 manifest or config · 11 the directory belongs to no project · 12 provider or policy · 13 the primary agent is not `orchestrator` · 14 model differs from the expected one · 15 generated file or pointer does not match the manifest · 16 could not determine (`debug agents` failed, timed out or the format is not recognized) · 20 restart-guard: there are active sessions · 21 invalid override · 30 render: unaccepted hand edits · 31 render: would remove a preset still referenced · 40 drift.
 
-## 6. Criterios de aceptación
+## 6. Acceptance criteria
 
-Cada uno es verificable por un test o por un comando con salida observable.
+Each one is verifiable by a test or by a command with observable output.
 
-**Manifiesto**
-- **M1.** `lint` sale con 10 si falta un campo obligatorio, hay una clave desconocida, un `schema` mayor que el soportado, más de 3 variantes, o una variante que referencia un rol inexistente.
-- **M2.** `lint` rechaza secretos (nombres de clave y valores con forma de credencial) y cualquier modelo de Grok/xAI, OpenRouter sin `:free`, o NVIDIA fuera de `free_routes`.
-- **M3.** `lint` rechaza un preset o variante que usa un proveedor fuera de `allowed_providers` de algún proyecto que lo usa.
-- **M4.** `revision` es obligatoria y no puede bajar respecto del estado guardado; si baja, avisa.
-- **M5.** Un proyecto declara las máquinas donde aplica; renderizar para otra máquina no escribe nada de ese proyecto.
+**Manifest**
 
-**Chequeo de lanzamiento** (`oc-check <dir> [tipo-de-tarea]`)
-- **C1.** Resuelve el proyecto por la ruta real del directorio (worktrees incluidos, con `realpath`). Un directorio que no pertenece a ningún proyecto sale con 11. No hay preset por defecto.
-- **C2.** El tipo de tarea es opcional; si falta, vale el preset base. Una variante que el proyecto no permite sale con 11 o 12 con un mensaje claro. Se valida la **combinación** proyecto + tipo de tarea.
-- **C3.** Ejecuta `opencode debug agents` en ese directorio, con timeout propio (en la Mac no existe `timeout`). Si falla, vence o el formato no se reconoce, sale con 16. No hay fallback a leer solo los archivos.
-- **C4.** Sale con 13 si el agente primario no es el esperado (`orchestrator`, nunca `build`).
-- **C5.** Sale con 12 si algún modelo de algún rol viene de un proveedor no permitido, está en `deny`, o infringe la política dura. Lista rol, modelo y regla.
-- **C6.** Sale con 14 si el modelo principal de algún rol difiere del esperado para ese proyecto y variante. El mensaje muestra esperado vs. resuelto.
-- **C7.** Sale con 15 si el puntero más cercano al directorio o el json global generado no coinciden con lo que renderizaría el manifiesto (compara contenido normalizado, no formato).
-- **C8.** Si el puntero cambió después de que el servicio cacheó ese directorio, `debug agents` muestra los modelos viejos y el chequeo sale con 14. El mensaje sugiere reiniciar el servicio **con restart-guard**. No reinicia nada.
-- **C9.** Una variante de tipo investigación valida la regla `require` del manifiesto (el rol de síntesis resuelve a Opus). Si no, sale con 14.
-- **C10.** Ejecuta `debug agents` y no cambia ningún archivo de config. Solo escribe el log.
-- **C11.** Con éxito imprime una línea corta (proyecto, variante, preset, modelos por rol) y sale con 0.
+- **M1.** `lint` exits 10 if a required field is missing, there is an unknown key, `schema` is higher than supported, there are more than 3 variants, or a variant references a role that does not exist.
+- **M2.** `lint` rejects secrets (key names and values shaped like credentials) and any Grok/xAI model, OpenRouter without `:free`, or NVIDIA outside `free_routes`.
+- **M3.** `lint` rejects a preset or variant that uses a provider outside `allowed_providers` of any project that uses it.
+- **M4.** `revision` is required and cannot decrease relative to the stored state; if it decreases, the tool warns.
+- **M5.** A project declares the machines where it applies; rendering for another machine writes nothing for that project.
 
-**Guardia de reinicio** (`oc-check restart-guard`)
-- **R1.** Descubre los procesos `serve` según `service_match` de la máquina (Linux y los dos de la Mac) y lista los TUI y las sesiones adjuntas a cada uno, con directorio, id de sesión y último movimiento.
-- **R2.** No usa la CPU como señal. Una sesión es **activa** si tiene un turno abierto o una herramienta corriendo, o escribió algo en los últimos 30 minutos (configurable). Si no se puede determinar el estado de una sesión, cuenta como activa.
-- **R3.** Con alguna sesión activa sale con 20 y lista cuáles. No reinicia nada en ningún caso: solo autoriza (0) o niega.
-- **R4.** Solo se puede pasar con `--override --reason "<texto>"`. Sin razón sale con 21. El override queda en el log con la razón.
-- **R5.** Con sesiones solo adjuntas e inactivas, sale con 0 pero las lista (ver §10, pregunta 3).
-- **R6.** Solo lectura: no lee `service.json` ni `auth.json`. Para saber el estado usa `ps`, la CLI de OpenCode y `sqlite3 -readonly` sobre `opencode.db`.
-- **R7.** Funciona en Linux y macOS sin `timeout` ni dependencias externas.
+**Launch check** (`oc-check <dir> [task-type]`)
 
-**Generador** (`oc-check render`)
-- **G1.** Sin `--apply` muestra el diff unificado por archivo y no escribe nada. Sale con 2 si hay diferencias y con 0 si no.
-- **G2.** Solo reemplaza las claves `presets` y `preset` del json global. **Todas las demás claves se conservan** con su valor y su orden, incluidas las que Slim agregue en el futuro.
-- **G3.** Idempotente: correrlo dos veces seguidas con `--apply` produce **cero diff** la segunda vez y no crea otro backup.
-- **G4.** Con `--apply` escribe primero un backup junto al archivo (`.bak-oc-check-<fecha>`) y escribe de forma atómica (archivo temporal y `rename`). Si el backup falla, no escribe.
-- **G5.** Edición a mano: guarda en su estado (`~/.local/state/oc-check/`) el sha y una copia de lo último que renderizó. Si el archivo actual difiere de eso, **muestra primero esas ediciones** (diff entre lo renderizado y lo que hay) y sale con 30. Solo continúa con `--accept-hand-edits` después de haberlas mostrado. Sin estado previo, trata el archivo como edición a mano y muestra el diff completo.
-- **G6.** Presets que están en el archivo y no en el manifiesto: los lista como "extra" y **no los borra** salvo con `--prune`. Nunca quita un preset que algún puntero conocido todavía referencia (por ejemplo `sol-default-2026-11-22` en el worktree de un proyecto): sale con 31.
-- **G7.** Punteros: crea o actualiza `.opencode/oh-my-opencode-slim.json` con `{"preset": "..."}` y agrega `.opencode/` a `.git/info/exclude` del worktree (sin duplicar la línea). No escribe nada fuera de las rutas del proyecto en el manifiesto.
-- **G8.** Variantes: genera el preset derivado `<base>--<variante>` aplicando el parche sobre el base del proyecto. El resultado es un preset completo y válido. Una variante solo se aplica a proyectos que la permiten.
-- **G9.** Diferencias por máquina: rutas, usuario y `service_match` salen de `[machines.*]`. Si `$USER` no coincide con el usuario del manifiesto para `--machine`, se niega.
-- **G10.** Si el json global trae comentarios o un formato que el generador no puede reescribir sin perderlos, se niega y lo dice (no los pierde en silencio). El formato real se confirma con el archivo capturado.
-- **G11.** `rollback --file <ruta>` muestra el diff contra el último backup y, con `--apply`, lo restaura (también atómico). Nunca borra backups.
-- **G12.** Ningún comando reinicia el servicio. Al aplicar imprime el recordatorio: reiniciar solo después de `restart-guard`.
+- **C1.** Resolves the project from the real path of the directory (worktrees included, with `realpath`). A directory that belongs to no project exits 11. There is no default preset.
+- **C2.** The task type is optional; if missing, the base preset applies. A variant the project does not allow exits 11 or 12 with a clear message. The **combination** of project + task type is validated.
+- **C3.** Runs `opencode debug agents` in that directory, with its own timeout (the macOS machine has no `timeout` command). If it fails, times out or the format is not recognized, it exits 16. There is no fallback to reading only the files.
+- **C4.** Exits 13 if the primary agent is not the expected one (`orchestrator`, never `build`).
+- **C5.** Exits 12 if any model of any role comes from a provider that is not allowed, is in `deny`, or breaks the hard policy. It lists role, model and rule.
+- **C6.** Exits 14 if the primary model of any role differs from the one expected for that project and variant. The message shows expected vs. resolved.
+- **C7.** Exits 15 if the pointer nearest to the directory or the generated global json does not match what the manifest would render (compares normalized content, not formatting).
+- **C8.** If the pointer changed after the service cached that directory, `debug agents` shows the old models and the check exits 14. The message suggests restarting the service **after restart-guard**. It restarts nothing.
+- **C9.** A research-type variant validates the manifest's `require` rule (the synthesis role resolves to Opus). Otherwise it exits 14.
+- **C10.** Runs `debug agents` and changes no config file. It only writes the log.
+- **C11.** On success it prints one short line (project, variant, preset, models per role) and exits 0.
 
-**Drift** (opcional, última porción)
-- **D1.** `drift` compara preset activo, sha de `presets` y `revision` del manifiesto entre el estado de esta máquina y el de otra (archivo exportado o ruta accesible por Tailscale). Si difieren, sale con 40 y muestra qué claves.
-- **D2.** Solo lectura. Ignora diferencias de rutas y usuario declaradas por máquina en el manifiesto.
+**Restart guard** (`oc-check restart-guard`)
+
+- **R1.** Discovers the `serve` processes according to the machine's `service_match` (Linux, and both on the macOS machine) and lists the TUIs and sessions attached to each one, with directory, session id and last activity.
+- **R2.** Does not use CPU as a signal. A session is **active** if it has an open turn or a running tool, or wrote something in the last 30 minutes (configurable). If a session's state cannot be determined, it counts as active.
+- **R3.** With any active session it exits 20 and lists which ones. It never restarts anything: it only allows (0) or refuses.
+- **R4.** It can only be bypassed with `--override --reason "<text>"`. Without a reason it exits 21. The override is logged with the reason.
+- **R5.** With only attached, inactive sessions, it exits 0 but lists them (see §10, question 3).
+- **R6.** Read-only: it does not read `service.json` or `auth.json`. To learn the state it uses `ps`, the OpenCode CLI and `sqlite3 -readonly` on `opencode.db`.
+- **R7.** Works on Linux and macOS without `timeout` or external dependencies.
+
+**Generator** (`oc-check render`)
+
+- **G1.** Without `--apply` it shows the unified diff per file and writes nothing. It exits 2 if there are differences and 0 if there are none.
+- **G2.** It replaces only the `presets` and `preset` keys of the global json. **All other keys are kept** with their value and order, including any Slim adds in the future.
+- **G3.** Idempotent: running it twice in a row with `--apply` produces **zero diff** the second time and creates no other backup.
+- **G4.** With `--apply` it first writes a backup next to the file (`.bak-oc-check-<date>`) and writes atomically (temporary file and `rename`). If the backup fails, it does not write.
+- **G5.** Hand edits: it stores in its state (`~/.local/state/oc-check/`) the sha and a copy of what it last rendered. If the current file differs from that, it **first shows those edits** (diff between what was rendered and what is there) and exits 30. It continues only with `--accept-hand-edits` after showing them. With no previous state, it treats the file as hand-edited and shows the full diff.
+- **G6.** Presets that are in the file and not in the manifest: it lists them as "extra" and **does not delete them** unless `--prune` is given. It never removes a preset that a known pointer still references (for example `sol-default-2026-11-22` in a project's worktree): it exits 31.
+- **G7.** Pointers: it creates or updates `.opencode/oh-my-opencode-slim.json` with `{"preset": "..."}` and adds `.opencode/` to the worktree's `.git/info/exclude` (without duplicating the line). It writes nothing outside the project paths in the manifest.
+- **G8.** Variants: it generates the derived preset `<base>--<variant>` by applying the patch over the project's base. The result is a complete, valid preset. A variant applies only to projects that allow it.
+- **G9.** Per-machine differences: paths, user and `service_match` come from `[machines.*]`. If `$USER` does not match the manifest's user for `--machine`, it refuses.
+- **G10.** If the global json has comments or a format the generator cannot rewrite without losing them, it refuses and says so (it does not lose them silently). The real format is confirmed with the captured file.
+- **G11.** `rollback --file <path>` shows the diff against the latest backup and, with `--apply`, restores it (also atomically). It never deletes backups.
+- **G12.** No command restarts the service. On apply it prints the reminder: restart only after `restart-guard`.
+
+**Drift** (optional, last slice)
+
+- **D1.** `drift` compares active preset, sha of `presets` and manifest `revision` between this machine's state and another's (exported file or path reachable over Tailscale). If they differ, it exits 40 and shows which keys.
+- **D2.** Read-only. It ignores path and user differences declared per machine in the manifest.
 
 **Log**
-- **L1.** Cada ejecución de `check`, `restart-guard`, `render --apply` y `rollback --apply` agrega **una** línea JSON (éxito, falla u override). La línea se escribe de un solo `write` en modo append, así que dos procesos a la vez no la mezclan.
-- **L2.** Esquema (`schema = 1`); todos los campos presentes, con `null` si no aplican:
-  - `ts` (RFC 3339 con offset), `machine`, `event` (`check` | `restart-guard` | `render` | `rollback` | `drift`), `result` (`ok` | `fail` | `override`), `exit_code`, `reason` (código corto y texto), `launcher` (bot o `manual`), `dir`, `project`, `task_type`.
-  - `issue`: `{"tracker": "github" | "jira", "id": "<n o clave>"}` o `null` si no se conoce. Jira usa claves tipo `PROJ-123`.
-  - `preset` (resuelto), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (por rol: principal y cadena si se ve), `duration_ms`, `override_reason`.
-- **L3.** Ubicación: `$XDG_STATE_HOME/oc-check/` o `~/.local/state/oc-check/`, un archivo por mes (`log-AAAA-MM.jsonl`), directorio 0700 y archivos 0600. Solo se agrega al final; la herramienta nunca edita ni borra líneas.
-- **L4.** El log no contiene prompts, ni contenido de archivos de config, ni secretos, ni encabezados. `reason` se sanea. Un test lo verifica con una cadena tipo token en el entorno.
-- **L5.** Si el log no se puede escribir, `check` **falla** (no se lanza sin dejar rastro) con un mensaje claro. `restart-guard` en ese caso solo avisa.
-- **L6.** Cada línea trae `machine` para que un recolector futuro junte los archivos de las máquinas sin pisarlos. Cómo se recolectan queda fuera de alcance.
-- **L7.** `oc-check report` lee el log y devuelve JSON para el tablero sin depender de que alguien lo complete a mano.
-- **L8.** Si el directorio no está relacionado con un issue, `issue` es `null` y la línea se acepta igual. Se intenta inferir de `--issue` y, si falta, del nombre del worktree según el patrón del proyecto (sin adivinar: si no hay patrón, `null`).
 
-**Métricas** (dependen del log; se calculan en `report`, última porción)
-- **K1.** **Costo por issue cerrado**, no por PR mergeado (partir un trabajo en más PRs no lo mejora). Numerador: costo de **todas** las sesiones atribuidas al issue (cualquier PR, reintento o descarte), tomado de `opencode.db` en solo lectura y cruzado con las líneas del log (`dir`, `issue`, tiempos). Denominador: issues cerrados en el período, según el tracker. Sesiones sin issue se informan aparte, no se reparten.
-- **K2.** **Reintentos** por issue: lanzamientos con éxito para el mismo issue más allá del primero, más fallas de `check` contadas por separado.
-- **K3.** **CI en rojo** por issue: ejecuciones fallidas de CI sobre los PR del issue (lectura con `gh`). **Reverts** por proyecto: commits o PR de revert cuyo objetivo pertenece a PR de ese issue.
-- **K4.** Todas las métricas salen **por proyecto** y por tipo de tarea. Cuando falta el dato (por ejemplo sin issue), el campo dice "sin dato", no cero.
-- **K5.** El **valor del issue (1 a 3) lo pone Cristian**, nunca un bot. `oc-check` no lo escribe, no lo infiere y el esquema del log no tiene ese campo.
+- **L1.** Each run of `check`, `restart-guard`, `render --apply` and `rollback --apply` appends **one** JSON line (success, failure or override). The line is written with a single `write` in append mode, so two concurrent processes do not interleave it.
+- **L2.** Schema (`schema = 1`); all fields present, `null` if not applicable:
+  - `ts` (RFC 3339 with offset), `machine`, `event` (`check` | `restart-guard` | `render` | `rollback` | `drift`), `result` (`ok` | `fail` | `override`), `exit_code`, `reason` (short code and text), `launcher` (bot or `manual`), `dir`, `project`, `task_type`.
+  - `issue`: `{"tracker": "github" | "jira", "id": "<n or key>"}` or `null` if unknown. Jira uses keys like `PROJ-123`.
+  - `preset` (resolved), `preset_sha`, `manifest_revision`, `manifest_sha`, `opencode_version`, `slim_version`, `agent_primary`, `models` (per role: primary and chain if visible), `duration_ms`, `override_reason`.
+- **L3.** Location: `$XDG_STATE_HOME/oc-check/` or `~/.local/state/oc-check/`, one file per month (`log-YYYY-MM.jsonl`), directory 0700 and files 0600. Append-only; the tool never edits or deletes lines.
+- **L4.** The log contains no prompts, no config file contents, no secrets and no headers. `reason` is sanitized. A test verifies this with a token-like string in the environment.
+- **L5.** If the log cannot be written, `check` **fails** (nothing is launched without a trace) with a clear message. `restart-guard` only warns in that case.
+- **L6.** Each line carries `machine` so a future collector can join the files from the machines without overwriting them. How they are collected is out of scope.
+- **L7.** `oc-check report` reads the log and returns JSON for the dashboard without depending on anyone filling it in by hand.
+- **L8.** If the directory is not related to an issue, `issue` is `null` and the line is still accepted. It tries to infer it from `--issue` and, if missing, from the worktree name following the project's pattern (no guessing: if there is no pattern, `null`).
 
-**Pruebas y entrega**
-- **T1.** Las pruebas de parseo usan **salidas reales capturadas** de `opencode debug agents` en el Omarchy (2.4.5) y en la Mac (2.5.1), saneadas y sin secretos. Si el formato no se reconoce, el test falla.
-- **T2.** Las pruebas de render y de guardia usan directorios temporales; ninguna toca la config real ni procesos reales.
-- **T3.** Solo biblioteca estándar de Python; versión mínima confirmada contra ambas máquinas.
-- **T4.** Doc = código: README, CHANGELOG y mensajes dicen las mismas reglas, textos y números.
+**Metrics** (depend on the log; computed in `report`, last slice)
 
-## 7. Casos borde (producto)
+- **K1.** **Cost per closed issue**, not per merged PR (splitting work into more PRs does not improve it). Numerator: cost of **all** sessions attributed to the issue (any PR, retry or discard), taken from `opencode.db` read-only and cross-referenced with the log lines (`dir`, `issue`, times). Denominator: issues closed in the period, according to the tracker. Sessions without an issue are reported separately, not distributed.
+- **K2.** **Retries** per issue: successful launches for the same issue beyond the first, plus `check` failures counted separately.
+- **K3.** **Red CI** per issue: failed CI runs on the issue's PRs (read with `gh`). **Reverts** per project: revert commits or PRs whose target belongs to that issue's PRs.
+- **K4.** All metrics are reported **per project** and per task type. When data is missing (for example no issue), the field says "no data", not zero.
+- **K5.** The **issue value (1 to 3) is set by the owner**, never by a bot. `oc-check` does not write it, does not infer it, and the log schema has no field for it.
 
-- **Servicio cacheado:** cambiar el puntero no cambia lo que corre hasta reiniciar. El chequeo lo detecta (C8) y manda a la guardia, no reinicia.
-- **TUI abierto con sesión vieja:** cerrar la pestaña de Orca no detiene la sesión (`POST /session/<id>/abort` dio 405). La guardia lista sesiones por proceso y por base, no por pestaña.
-- **Dos servicios en la Mac** (el de OpenCode.app y el de `~/.opencode/bin`): se listan ambos. Reiniciar uno puede cortar sesiones del otro.
-- **Preset retirado pero referenciado** (puntero de worktree viejo): no se borra (G6).
-- **Variante cambiada con sesión abierta en el mismo directorio:** el servicio cachea por directorio. Una variante se define al crear el worktree, antes de la primera sesión. Cambiarla después exige reiniciar, y por lo tanto la guardia.
-- **Puntero más cercano gana:** un puntero en un subdirectorio pisa al del proyecto. Se informa cuál ganó.
-- **Mac sin `timeout`, Python distinto, rutas con espacios, `~` vs ruta absoluta, symlinks:** todos cubiertos con `realpath` y pruebas.
-- **Dos bots lanzando a la vez:** append atómico en el log y sin estado compartido que se pise.
-- **El json global lo toca Slim** (por ejemplo una clave nueva en una versión futura): se conserva (G2).
-- **Salida de `debug agents` cambia con una versión nueva:** falla en 16, no pasa por error. Slim 3.0.9 y OpenCode futuros requieren recapturar fixtures.
-- **Manifiesto con una máquina que no existe o iMac desconectado:** `drift` y `render` avisan y siguen con las demás.
-- **Un override habitual** es una señal de que la regla está mal: el `report` cuenta overrides por razón.
-- **Posibles mejoras:** `drift` automático al arrancar un TUI, un hook de `cstack-launch` que llame a `oc-check` solo, y un aviso en el tablero cuando un proyecto lleva días sin chequeos.
+**Tests and delivery**
 
-## 8. Entrega en porciones chicas (cada una termina en un PR listo para review)
+- **T1.** Parser tests use **real captured outputs** of `opencode debug agents` on the Linux machine (2.4.5) and the macOS machine (2.5.1), sanitized and without secrets. If the format is not recognized, the test fails.
+- **T2.** Render and guard tests use temporary directories; none touches the real config or real processes.
+- **T3.** Python standard library only; minimum version confirmed against both machines.
+- **T4.** Docs match code: README, CHANGELOG and messages state the same rules, texts and numbers.
 
-Un issue padre y una porción por PR, en este orden:
-- **P0** docs: `docs/specs/0004-oc-check.md` (sale de esta propuesta), la línea de referencia en la 0003 §5.1 y el manifiesto de ejemplo genérico. Sin código.
-- **P1** captura de salidas reales en ambas máquinas (con OK de Cristian) y fixtures saneadas.
-- **P2** esquema del manifiesto y `lint`.
-- **P3** `check` y el log.
+## 7. Edge cases (product)
+
+- **Cached service:** changing the pointer does not change what runs until a restart. The check detects it (C8) and points to the guard; it does not restart.
+- **TUI closed with an old session:** closing the Orca tab does not stop the session (`POST /session/<id>/abort` returned 405). The guard lists sessions by process and by database, not by tab.
+- **Two services on the macOS machine** (the one from OpenCode.app and the one from `~/.opencode/bin`): both are listed. Restarting one can cut sessions of the other.
+- **Retired but still referenced preset** (old worktree pointer): it is not deleted (G6).
+- **Variant changed with an open session in the same directory:** the service caches per directory. A variant is set when the worktree is created, before the first session. Changing it later requires a restart, and therefore the guard.
+- **Nearest pointer wins:** a pointer in a subdirectory overrides the project's. The tool reports which one won.
+- **macOS without `timeout`, different Python, paths with spaces, `~` vs absolute path, symlinks:** all covered with `realpath` and tests.
+- **Two bots launching at once:** atomic append to the log and no shared state that can be overwritten.
+- **Slim touches the global json** (for example a new key in a future version): it is kept (G2).
+- **`debug agents` output changes with a new version:** it fails with 16, it does not pass by mistake. Slim 3.0.9 and future OpenCode versions require recapturing fixtures.
+- **Manifest with a machine that does not exist or a disconnected machine:** `drift` and `render` warn and continue with the others.
+- **A frequent override** is a sign that the rule is wrong: `report` counts overrides by reason.
+- **Possible improvements:** automatic `drift` when a TUI starts, a `cstack-launch` hook that calls `oc-check` on its own, and a dashboard notice when a project has gone days without checks.
+
+## 8. Delivery in small slices (each ends in a PR ready for review)
+
+One parent issue and one slice per PR, in this order:
+
+- **P0** docs: `docs/specs/0004-oc-check.md`, the reference line in spec 0003 §5.1 and the generic example manifest. No code.
+- **P1** capture real outputs on both machines (with the owner's OK) and sanitized fixtures.
+- **P2** manifest schema and `lint`.
+- **P3** `check` and the log.
 - **P4** `restart-guard`.
-- **P5** `render` (diff, backup, apply, rollback, variantes).
+- **P5** `render` (diff, backup, apply, rollback, variants).
 - **P6** `drift`.
-- **P7** `report` y métricas.
+- **P7** `report` and metrics.
 
-## 9. Fuera de alcance
+## 9. Out of scope
 
-- Reiniciar el servicio, lanzar agentes, abrir PR, mergear, o cambiar un modelo por cuenta propia.
-- Elegir modelos o decidir presets (lo decide Cristian; Tuner propone).
-- **El valor del issue (1 a 3): lo pone Cristian, nunca un bot.**
-- Recolectar los logs entre máquinas y el diseño del tablero (el tablero lee el log o el `report`; se arma aparte).
-- Otros agentes (Codex, Claude Code) y otros plugins distintos de Slim.
-- Leer cuota o costo de proveedores por API.
-- Una matriz completa proyecto × tipo de tarea: máximo 3 variantes.
-- La Fase 2 (§11): no se implementa con este issue.
+- Restarting the service, launching agents, opening PRs, merging, or changing a model on its own.
+- Choosing models or deciding presets (the owner decides; the product owner proposes).
+- **The issue value (1 to 3): set by the owner, never by a bot.**
+- Collecting logs across machines and the dashboard design (the dashboard reads the log or `report`; it is built separately).
+- Other agents (Codex, Claude Code) and plugins other than Slim.
+- Reading provider quota or cost through an API.
+- A full project × task-type matrix: at most 3 variants.
+- Phase 2 (§11): not implemented with this issue.
 
-## 10. Preguntas abiertas para Cristian
+## 10. Open questions
 
-1. **Variantes:** ¿confirmás `diseno`, `mecanico` e `investigacion` como las tres? Antes hablamos de `explore-plan`, `implement` y `review-fix`: las dejé afuera porque son fases y no parches sobre el preset.
-2. **Investigación:** ¿qué rol hace la síntesis, el orchestrator o el oracle? Ahí se exige Opus.
-3. **Sesiones solo adjuntas e inactivas** (sin turno ni escritura en 30 min): ¿la guardia las deja pasar con aviso, o también las frena? Recomiendo aviso, para que el override no se vuelva rutina.
-4. **Python de la Mac:** si no trae `tomllib`, ¿TOML con una versión mínima fija o JSON para el manifiesto? Recomiendo TOML con mínimo fijo.
-5. **Repo del manifiesto:** ¿privado y local primero (sin push), con nombre a decidir con Lead?
-6. En los lanzamientos fallidos también se escribe una línea. Lo propongo porque da la tasa de errores y reintentos; avisame si preferís solo los éxitos.
+1. **Variants:** confirm the three variants (`diseno`, `mecanico`, `investigacion`). Phase-based names such as `explore-plan`, `implement` and `review-fix` were left out because they are phases, not patches over the preset.
+2. **Research:** which role does the synthesis, the orchestrator or the oracle? That is where Opus is required.
+3. **Attached, inactive sessions only** (no turn and no write in 30 minutes): should the guard let them through with a warning, or block them too? Warning is recommended, so the override does not become routine.
+4. **Python on the macOS machine:** if it lacks `tomllib`, TOML with a fixed minimum version, or JSON for the manifest? TOML with a fixed minimum is recommended.
+5. **Manifest repository:** private and local first (no push); its name is still to be decided by the owner.
+6. Failed launches also write a log line, so error and retry rates are available; logging only successes is the alternative.
 
-## 11. Fase 2 (no implementar todavía)
+## 11. Phase 2 (do not implement yet)
 
-**Etiqueta opcional `design-variant` en el issue**, para excepciones de diseño.
+**Optional `design-variant` label on the issue**, for design exceptions.
 
-- La pone un experto de dominio solo cuando hace falta: Trazo · UX/UI en issues de UI, Sonda · 3D & Sim Review en issues de 3D.
-- Elige entre **2 variantes de diseño como máximo por proyecto**, las que el manifiesto declara para ese proyecto. **Sin etiqueta rige la variante base del proyecto.**
-- Cristian puede cambiarla en el issue; lo que pone Cristian manda.
-- `oc-check` valida que la etiqueta sea una variante declarada y permitida para el proyecto (si no, sale con 11 o 12). En el log suma `design_variant` y `chosen_by` (experto, Cristian o base), para saber quién eligió qué.
-- **Condición de arranque:** recién empieza cuando la medición de base y la prueba de 6.3 Astra contra Sonnet como designer muestren que la elección importa.
-- **Condición de salida:** si después de unos pocos issues no supera a la variante base, se elimina (etiqueta, validación y campos del log).
-- No cambia nada de lo anterior: el esquema v1 del log no reserva estos campos y la etiqueta no la lee ningún bot hasta que Cristian apruebe esta fase.
+- A domain expert sets it only when needed: the UI reviewer on UI issues, the 3D reviewer on 3D issues.
+- It chooses among **at most 2 design variants per project**, those the manifest declares for that project. **Without the label, the project's base variant applies.**
+- The owner can change it on the issue; what the owner sets takes precedence.
+- `oc-check` validates that the label is a declared variant allowed for the project (otherwise it exits 11 or 12). The log adds `design_variant` and `chosen_by` (expert, owner or base), to know who chose what.
+- **Start condition:** it starts only when the baseline measurement and the comparison of the candidate designer models show that the choice matters.
+- **Exit condition:** if after a few issues it does not beat the base variant, it is removed (label, validation and log fields).
+- It changes nothing above: the v1 log schema does not reserve these fields, and no bot reads the label until the owner approves this phase.
