@@ -107,7 +107,7 @@ Manifest rules:
 This policy applies to any user of `oc-check`. Decided by the owner on 2026-12-13 and recorded in [cstack #38](https://github.com/crisesarmiento/cstack/issues/38#issuecomment-7680567125).
 
 1. **Default: rule 1, unchanged.** The default is [`rules/cost-and-models.md`](../../rules/cost-and-models.md) rule 1 exactly as written: only routes verified free at adoption time. Rule 1 keeps governing cstack's shipped presets and the `preset-policy` CI check. `billing.yaml` never relaxes rule 1 for shipped presets or CI. `rules/cost-and-models.md` intentionally does not describe the local `billing.yaml` exception, because rule 1 governs automatic chains in shipped presets and CI, which `billing.yaml` never relaxes (B9). This section is the single source of truth for the provider policy, which the launcher's pre-launch check also applies (spec 0003 §2).
-2. **Per-user declaration.** The user declares providers in `~/.config/cstack/billing.yaml`, outside this repository and outside any project. It holds no secrets: only a provider name and a type, `subscription` or `paid-accepted`. It is a per-user local declaration, evaluated **only by `oc-check`**. Generic example:
+2. **Per-user declaration.** The user declares providers in `~/.config/cstack/billing.yaml`, outside this repository and outside any project. It holds no secrets: only a provider name and a type, `subscription` or `paid-accepted`. It is a per-user local declaration, evaluated by `oc-check check` and by the launcher's pre-launch check (spec 0003 §2), which applies this same policy. Generic example:
 
    ```yaml
    # ~/.config/cstack/billing.yaml — generic example, no secrets
@@ -146,7 +146,7 @@ Each one is verifiable by a test or by a command with observable output.
 **Manifest**
 
 - **M1.** `lint` exits 10 if a required field is missing, there is an unknown key, `schema` is higher than supported, there are more than 3 variants, or a variant references a role that does not exist.
-- **M2.** `lint` rejects secrets (key names and values shaped like credentials), any Grok/xAI model, any model array, any route outside `openrouter/…` and `nvidia/…`, and any OpenRouter or NVIDIA route that is not in the evidenced `free_routes` allowlist. A `:free` suffix does not make a route acceptable. `lint` checks the manifest against the default (rule 1); the user's `billing.yaml` is evaluated only by `check` (§4.1).
+- **M2.** `lint` rejects secrets (key names and values shaped like credentials), any Grok/xAI model, any model array, any route outside `openrouter/…` and `nvidia/…`, and any OpenRouter or NVIDIA route that is not in the evidenced `free_routes` allowlist. A `:free` suffix does not make a route acceptable. `lint` checks the manifest against the default (rule 1); the user's `billing.yaml` is evaluated by `check` (and by the launcher's pre-launch check, spec 0003 §2), never by `lint` (§4.1).
 - **M3.** `lint` rejects a preset or variant that uses a provider outside `allowed_providers` of any project that uses it.
 - **M4.** `revision` is required and cannot decrease relative to the stored state; if it decreases, `lint` fails with exit 10 (manifest or config).
 - **M5.** A project declares the machines where it applies; rendering for another machine writes nothing for that project.
