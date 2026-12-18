@@ -132,6 +132,8 @@ run locally unchanged from the repository root.
   (proposal only; not implemented),
   [`oc-check` preset verification design](docs/specs/0004-oc-check.md)
   (design approved; not implemented),
+  [bot-team playbook design](docs/specs/0005-bot-team-playbook.md)
+  (design approved; not implemented),
   [privacy guard design for the bot-team playbook](docs/specs/0006-privacy-guard-ci.md)
   (design approved; not implemented),
   [pilot results for v0.1.0-pilot.1 in Londinium](docs/pilots/v0.1.0-pilot.1-londinium.md),
