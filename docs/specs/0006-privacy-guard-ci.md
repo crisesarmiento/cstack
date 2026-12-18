@@ -40,7 +40,22 @@ These patterns reveal nobody:
 | Home path | the current HOME_PATH regular expression | Keeps its current behaviour and scope (§4.4). |
 | `~/...` path | tilde path inside `playbook/` | Only in `playbook/`. |
 | Internal or private URL | hosts ending in `.local`, `.internal`, `.corp`, `.lan`, or private IP addresses | |
-| Webhook URL | known webhook URL shapes | The diagnostic names the kind only. |
+| Webhook URL | the shapes listed in §4.1.1 | The diagnostic names the kind only. |
+
+### 4.1.1 Webhook URL shapes (first slice)
+
+In the first slice the check matches these shapes. The examples are synthetic: every token is a placeholder, and none is a real value.
+
+| Service | Shape | Synthetic example |
+| --- | --- | --- |
+| Slack incoming webhooks | `hooks.slack.com/services/` followed by three path segments | `https://hooks.slack.com/services/<SEGMENT>/<SEGMENT>/<TOKEN>` |
+| Discord webhooks | `discord.com/api/webhooks/` or `discordapp.com/api/webhooks/`, followed by an id and a token | `https://discord.com/api/webhooks/<ID>/<TOKEN>` |
+| Microsoft Teams incoming webhooks | a host ending in `.webhook.office.com`, followed by a path | `https://<TENANT>.webhook.office.com/webhookb2/<ID>/IncomingWebhook/<TOKEN>/<ID>` |
+| Generic webhook path | a path segment `webhook` or `webhooks` followed by a long token segment (at least 16 characters of letters, digits, `-` or `_`) | `https://example.com/webhooks/<LONG-TOKEN>` |
+
+- A URL matches regardless of scheme casing; host matching is case-insensitive.
+- The shapes match by host and path structure, so the synthetic examples above, whose tokens are placeholders, have that structure too. They appear only in this spec, outside `playbook/`, where a match is a warning, not a failure.
+- Other webhook forms are not matched in the first slice; adding one is a change to this list, with its fixture.
 
 ### 4.2 Local denylist, outside the repository
 
@@ -130,7 +145,8 @@ Each criterion becomes at least one test; CI runs them on every pull request.
 | UUID in `playbook/` | exit 1, kind "UUID" |
 | `~/notes/...` in `playbook/` | exit 1, kind "tilde path" |
 | Internal host or private IP URL in `playbook/` | exit 1, kind "internal URL" |
-| Webhook URL in `playbook/` | exit 1, kind "webhook URL" |
+| Slack, Discord, Teams or generic webhook URL (§4.1.1) in `playbook/` | exit 1, kind "webhook URL" |
+| Webhook documentation page without a token, such as `https://example.com/webhooks` | exit 0 |
 | Any new generic pattern outside `playbook/` | warning, exit 0 |
 | An absolute home path under `/home` or `/Users` anywhere | exit 1, as today |
 | Denylist term in `playbook/`, denylist configured by env | exit 1, "matches local denylist, entry N", term not printed |
