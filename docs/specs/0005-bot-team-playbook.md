@@ -70,7 +70,6 @@ status: active        # active | deprecated | superseded
 since: vX.Y.Z         # the cstack version in which the rule was added
 enforcement: written  # architecture | ci | test | written
 supersedes: []
-superseded_by:       # optional; required only when status: superseded
 ---
 ```
 
@@ -83,6 +82,9 @@ superseded_by:       # optional; required only when status: superseded
   - Required when `status: superseded`.
   - Not allowed when `status` is `active` or `deprecated`.
   - The id must exist as a rule in `playbook/rules/`, and must not be the rule itself.
+  - No cycles: following `superseded_by` from rule to rule never returns to a rule already visited (for example, `BT-001` -> `BT-002` -> `BT-001`).
+  - The chain ends in a rule with `status: active`. The target may be `superseded` itself, as long as following its own `superseded_by` reaches an `active` rule; a chain that ends in a `deprecated` rule fails.
+  - The example above shows an `active` rule, so it omits `superseded_by`. The key is omitted unless `status: superseded`, and `playbook/templates/rule.md` does not include it in its default block either.
 
 The frontmatter is this small flat subset. Seven keys are allowed in total: `id`, `title`, `status`, `since`, `enforcement`, `supersedes` and `superseded_by`. The check reads only these keys and rejects unknown keys.
 
@@ -149,6 +151,7 @@ The check exits 1 if any of these holds:
 - `status` or `enforcement` has a value that is not allowed, a required frontmatter key is missing, or an unknown key is present;
 - a rule is not listed in `playbook/INDEX.md`, or `INDEX.md` lists an id with no file;
 - `status: superseded` without `superseded_by`, `superseded_by` present when `status` is not `superseded`, or `superseded_by` naming an id that does not exist in `playbook/rules/` or the rule itself;
+- the `superseded_by` links form a cycle, or a `superseded_by` chain ends in a rule whose `status` is `deprecated` instead of `active`;
 - a rule file that existed in `--base` is deleted.
 
 ### 7.3 Changelog requirement
@@ -198,6 +201,8 @@ Each criterion becomes at least one test; CI runs them on every pull request.
 - A `superseded` rule without `superseded_by`: fails.
 - `superseded_by` on a rule whose `status` is not `superseded`: fails.
 - `superseded_by` pointing to an id with no file in `playbook/rules/`, or to the rule itself: fails.
+- A `superseded_by` cycle (`BT-001` -> `BT-002` -> `BT-001`): fails with exit 1.
+- A `superseded_by` chain that ends in a `deprecated` rule: fails with exit 1. A chain that passes through another `superseded` rule and ends in an `active` rule: valid.
 - A rule mixing a generic part and a local part (for example, naming the router): split in two; the generic part goes to the playbook and the local part to the local layer. This is a review matter, covered by the checklist.
 - Evidence that only makes sense with the name of the case: rewritten by pattern, not by case. Review matter.
 - An empty `playbook/rules/`: valid.
