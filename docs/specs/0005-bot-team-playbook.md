@@ -70,6 +70,7 @@ status: active        # active | deprecated | superseded
 since: vX.Y.Z         # the cstack version in which the rule was added
 enforcement: written  # architecture | ci | test | written
 supersedes: []
+superseded_by:       # optional; required only when status: superseded
 ---
 ```
 
@@ -78,8 +79,12 @@ supersedes: []
 - `since`: a cstack version `vMAJOR.MINOR.PATCH`, the same version line as cstack (decision 5).
 - `enforcement`: exactly one of the four mechanisms in §5.3.
 - `supersedes`: list of ids this rule replaces; empty if none.
+- `superseded_by`: optional. One id, `BT-NNN`, naming the rule that replaces this one.
+  - Required when `status: superseded`.
+  - Not allowed when `status` is `active` or `deprecated`.
+  - The id must exist as a rule in `playbook/rules/`, and must not be the rule itself.
 
-The frontmatter is this small flat subset. The check reads only these keys and rejects unknown keys.
+The frontmatter is this small flat subset. Seven keys are allowed in total: `id`, `title`, `status`, `since`, `enforcement`, `supersedes` and `superseded_by`. The check reads only these keys and rejects unknown keys.
 
 ### 5.2 Sections
 
@@ -110,12 +115,14 @@ Shape example (invented, only to show the format):
 | `test` | A test fails when the rule is broken. |
 | `written` | Only the written rule; nothing automated today. The rule says so. |
 
+Issue [#40](https://github.com/crisesarmiento/cstack/issues/40) listed `lint` as a fifth value; this spec folds `lint` into `ci`, so the enum stays closed at four values (`architecture`, `ci`, `test`, `written`).
+
 ## 6. Pull request and changelog policy
 
 - Every playbook change goes through a pull request, opened ready for review (never draft), and is merged only with the owner's OK.
 - Any added, changed, retired or superseded rule gets an entry in `playbook/CHANGELOG.md` with the reason and a link to the pull request or issue. The root `CHANGELOG.md` records the playbook change as well.
 - A retired rule is not deleted: it stays with `status: deprecated` or `status: superseded`, so its id is never reused.
-- A `superseded` rule names the rule that replaces it, so an account pinned to an older version is not left without guidance.
+- A `superseded` rule names the rule that replaces it in `superseded_by` (§5.1), so an account pinned to an older version is not left without guidance.
 - `playbook/RULE-FORMAT.md` carries the anonymization checklist for reviewers: check by hand for proper names of people, clients, projects and accounts, because no generic pattern detects them (see the privacy guard spec for #41).
 - Cost and model rules already in [`rules/cost-and-models.md`](../../rules/cost-and-models.md) are not duplicated; the playbook links to them.
 
@@ -141,7 +148,7 @@ The check exits 1 if any of these holds:
 - the file name does not start with the rule's id;
 - `status` or `enforcement` has a value that is not allowed, a required frontmatter key is missing, or an unknown key is present;
 - a rule is not listed in `playbook/INDEX.md`, or `INDEX.md` lists an id with no file;
-- a `superseded` rule does not name its replacement;
+- `status: superseded` without `superseded_by`, `superseded_by` present when `status` is not `superseded`, or `superseded_by` naming an id that does not exist in `playbook/rules/` or the rule itself;
 - a rule file that existed in `--base` is deleted.
 
 ### 7.3 Changelog requirement
@@ -188,7 +195,9 @@ Each criterion becomes at least one test; CI runs them on every pull request.
 ## 9. Edge cases
 
 - Sections in another order: fails with a message that states the expected order.
-- A `superseded` rule without its replacement: fails.
+- A `superseded` rule without `superseded_by`: fails.
+- `superseded_by` on a rule whose `status` is not `superseded`: fails.
+- `superseded_by` pointing to an id with no file in `playbook/rules/`, or to the rule itself: fails.
 - A rule mixing a generic part and a local part (for example, naming the router): split in two; the generic part goes to the playbook and the local part to the local layer. This is a review matter, covered by the checklist.
 - Evidence that only makes sense with the name of the case: rewritten by pattern, not by case. Review matter.
 - An empty `playbook/rules/`: valid.
