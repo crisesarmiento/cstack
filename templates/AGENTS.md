@@ -30,6 +30,7 @@ result for the changed behavior. Name checks you could not run and why.
   propose it, but never install or update skills on their own; a human
   approves the source and pin. Record the source and pin. See
   [rules/agent-permissions.md](rules/agent-permissions.md#4-third-party-skills).
+- A worktree does not isolate credentials or relax rule 1 for any push or merge. See [rules/agent-permissions.md](rules/agent-permissions.md#5-a-worktree-does-not-isolate-credentials).
 - Open pull requests ready for review, never as drafts (e.g. no
   `gh pr create --draft`); reviews run once, when the PR opens.
 - Design and implementation checklist: [principles/PRINCIPLES.md](principles/PRINCIPLES.md).
