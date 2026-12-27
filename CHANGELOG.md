@@ -10,10 +10,10 @@ All notable changes to cstack are documented here. The format follows
 
 - Worktree credential rule in the agent permission rules: a Git worktree
   separates working directories and branches, not credentials, environment
-  variables or shared CLI authentication, so merging pull requests or pushing
-  to a protected or default branch stays outside the coding agent's scope and
-  requires explicit human approval. Rule text only; the README and the context
-  template say the same.
+  variables or shared CLI authentication, and it does not relax rule 1, which
+  requires explicit human approval for every push and every merge. Rule text
+  only; the README and the context template say the same
+  ([#49](https://github.com/crisesarmiento/cstack/issues/49)).
 - Design for the bot-team playbook: proposal only, documentation, no implementation. Adds spec 0005, which defines the `playbook/` structure, the rule format with its four enforcement values (`architecture`, `ci`, `test`, `written`), the pull request and changelog policy, and the contract of `checks/check-playbook-format.py` ([#40](https://github.com/crisesarmiento/cstack/issues/40)).
 - Design for the privacy guard in CI for the bot-team playbook: proposal only, documentation, no implementation. Adds spec 0006, which extends `checks/check-no-personal-paths.py` with generic patterns (blocking in `playbook/`, warning elsewhere, keeping the current personal-path block across the repository) and an optional local denylist kept outside the repository ([#41](https://github.com/crisesarmiento/cstack/issues/41)).
 - Design for `oc-check`, a tool that verifies OpenCode/oh-my-opencode-slim presets against a manifest: proposal only, documentation, no implementation. Adds spec 0004, including its provider and billing policy (§4.1, the user's local `billing.yaml` declaration), a one-line reference in spec 0003 §5.1, and aligns the spec 0003 §2 provider policy with spec 0004 §4.1 ([#38](https://github.com/crisesarmiento/cstack/issues/38)).

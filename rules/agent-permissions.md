@@ -1,6 +1,6 @@
 # Agent permission rules
 
-- **Status:** rule text from [issue #10](https://github.com/crisesarmiento/cstack/issues/10).
+- **Status:** rule text from [issue #10](https://github.com/crisesarmiento/cstack/issues/10) and [issue #49](https://github.com/crisesarmiento/cstack/issues/49).
   This file is the specification, **not** a loader or an automated check.
   Nothing here configures an agent or enforces permissions by itself.
 - **Scope:** shell permissions in any coding agent. OpenCode 2.3.x is the
@@ -85,11 +85,11 @@ A Git worktree separates working directories and branches. It does not
 separate credentials, environment variables, or shared CLI authentication,
 such as `gh` or the repository's Git remotes.
 
-Running in a worktree therefore does not grant permission to merge pull
-requests or to push directly to a protected or default branch (`main`,
-`develop`, or the repository's equivalent). Those actions stay outside the
-coding agent's scope and require explicit human approval, as rule 1 already
-requires for push and merge.
+Rule 1 applies to every push, not only to a push to a protected or default
+branch (`main`, `develop`, or the repository's equivalent), and to every
+merge. Working in a worktree does not relax rule 1 for pushes or merges:
+those actions stay outside the coding agent's scope and require explicit
+human approval.
 
 **What cstack enforces.** Nothing automated. This is rule text only.
 
@@ -126,4 +126,4 @@ See [issue #10](https://github.com/crisesarmiento/cstack/issues/10).
 | 2 Interactive verification | The dated OpenCode evidence and testing requirement above; no automated test. | In an interactive session, record the agent version, active configuration, commands tried and observed prompts. Confirm out-of-rule probes ask before execution; if they do not, remove the allow and keep the command on ask until the behavior is understood. Repeat for each adopted agent and after relevant changes. | cstack does not observe consumer sessions or guarantee another agent's matching behavior. Headless `opencode run` cannot validate prompts. |
 | 3 Only the orchestrator runs verification | This rule text and the matching line in the context template only. **No automated check exists in cstack yet.** | State the rule in the project's `AGENTS.md` and in the orchestrator's prompt. Delegation instructions tell specialists not to run checks, and pass one exact allowed command when a check is needed. | No shipped preset, checker or runtime guard stops a specialist from running a command. |
 | 4 Third-party skills: official repo, pinned revision, human approval | This rule text and the matching line in the context template only. **No automated check exists in cstack yet.** | Install third-party skills only from the official repository, pinned to a tag or commit SHA, after reading `SKILL.md` and every bundled script. Agents propose; a human approves. Record the source and pin. | No shipped checker or installer validates the origin or pin of third-party skills. The cstack installer only vendors cstack's own skills. |
-| 5 A worktree does not isolate credentials | This rule text only. **No automated check exists in cstack yet.** | State the rule in the project's `AGENTS.md`: a worktree separates working directories and branches, not credentials, environment variables or shared CLI authentication, and merging or pushing to a protected or default branch still requires explicit human approval. | No shipped preset, checker or runtime guard limits the credentials or CLI authentication available inside a worktree. |
+| 5 A worktree does not isolate credentials | This rule text only. **No automated check exists in cstack yet.** | State the rule in the project's `AGENTS.md`: a worktree separates working directories and branches, not credentials, environment variables or shared CLI authentication, and a worktree does not relax rule 1, which requires explicit human approval for every push and every merge. | No shipped preset, checker or runtime guard limits the credentials or CLI authentication available inside a worktree. |
