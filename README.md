@@ -125,7 +125,9 @@ run locally unchanged from the repository root.
   [Agent permissions](rules/agent-permissions.md): exact-command shell allows
   and consumer-owned interactive verification; only the orchestrator runs
   verification; third-party skills only from their official repository, pinned
-  and human-approved; no automated enforcement yet.
+  and human-approved; a worktree does not isolate credentials, and merging or
+  pushing to a protected or default branch still needs explicit human approval;
+  no automated enforcement yet.
 - [Versioning and layout spec](docs/specs/0001-structure-and-versioning.md),
   [skill contracts](docs/specs/0002-first-skills.md),
   [shared code-agent launcher design](docs/specs/0003-code-agent-launcher.md)
