@@ -26,7 +26,8 @@ MANIFEST_RELATIVE = os.path.join(".agents", "run-manifest")
 
 EXIT_OK, EXIT_FOUND, EXIT_ERROR = 0, 1, 2
 
-OPENCODE = re.compile(r"^(\S*/)?opencode2?(\s|$)")
+# `opencode ...`, or a launcher running its script: `node [-flags] .../opencode ...`.
+OPENCODE = re.compile(r"^((\S*/)?|(\S*/)?(node|bun)(\s+-\S+)*\s+\S*/)opencode2?(\s|$)")
 RUNTIME = re.compile(r"^(\S*/)?(node|bun|deno|npm|npx|yarn|pnpm)(\s|$)")
 BUNDLER = re.compile(
     r"(?i)(\bmetro\b|react-native|\bexpo\b|\bvite\b|webpack|\bnext\s+dev\b"
@@ -205,6 +206,7 @@ def read_manifest(path):
             and isinstance(entry.get("start"), str)
             and START_FORMAT.match(entry["start"])
             and all(isinstance(entry.get(key), str) and entry[key] for key in ("command", "worktree", "purpose"))
+            and os.path.isabs(entry["worktree"])
             and isinstance(entry.get("keep", False), bool)
         )
         if not valid:

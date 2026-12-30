@@ -35,7 +35,7 @@ Format: UTF-8, JSON Lines, one entry per line, blank lines ignored.
 | `pid` | Positive integer. |
 | `start` | The process start time in UTC, `YYYY-MM-DDTHH:MM:SSZ`, computed as now minus `ps -o etime=`. |
 | `command` | Exactly the output of `ps -ww -o args= -p <pid>`. Never put secrets in a command line. |
-| `worktree` | Absolute path of the worktree root that started it. |
+| `worktree` | Absolute path of the worktree root that started it. A relative path makes the manifest invalid (rule 3). |
 | `purpose` | Short free text: why the process exists. |
 | `keep` | Optional boolean, default `false`. `true` marks a process left running on purpose (rule 4). |
 
@@ -134,7 +134,7 @@ What it lists, by `category`:
 | --- | --- | --- |
 | `manifest` | Every entry of `.agents/run-manifest` in this and every other worktree of the repository (`git worktree list`), with a `state`: `alive-match` (same PID, start time and command), `pid-reused` (PID exists but start time or command differs), `gone` (no such PID), or `corrupt` (the file cannot be trusted). `scope` is `current` or `other`. | A manifest that is still there is a leftover or an active session; either way it is listed. |
 | `other-worktree` | Processes whose command line names the path of another worktree (longest path wins; `scope=other` for an existing worktree, `scope=deleted` for one that no longer exists). | Listed only. |
-| `opencode-idle` | `opencode` sessions idle for **N hours or more**. | See below. |
+| `opencode-idle` | `opencode` sessions idle for **N hours or more**, started as `opencode` or as `node` / `bun` running a script named `opencode` or `opencode2` (launcher flags that take a value, such as `--import x`, are not parsed). | See below. |
 | `port` | A process listening on a development port. | Listed only. |
 | `bundler` | `node`, `bun`, `deno`, `npm`, `npx`, `yarn` or `pnpm` processes running Metro, React Native, Expo, Vite, webpack, `next dev`, `nodemon`, `jest-worker` or a `--watch` flag. | Listed only. |
 | `emulator` | `emulator` or `qemu-system-*` started with `-avd` or an `@name`. | Listed only. |

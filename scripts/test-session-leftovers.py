@@ -201,6 +201,22 @@ def test_active_session_is_left_out_but_real_leftovers_are_not(box):
 
 
 @with_sandbox
+def test_opencode_launched_through_node_or_bun(box):
+    ps = (
+        ps_line(1101, 1, "10:00:00", "node /opt/x/bin/opencode run")
+        + ps_line(1102, 1, "10:00:00", "/usr/bin/node --no-warnings /opt/x/bin/opencode2 --auto")
+        + ps_line(1103, 1, "10:00:00", "bun /opt/x/opencode --auto")
+        + ps_line(1104, 1, "10:00:00", "node /app/server.js --dir /repo/opencode")
+        + ps_line(1105, 1, "10:00:00", "python3 /app/opencode-notes.py")
+    )
+    box.set_system(ps, "", "Linux", "", None)
+    _, out = box.run(expect=1)
+    for pid in (1101, 1102, 1103):
+        require(f"category=opencode-idle pid={pid}" in out, f"{pid} not matched:\n{out}")
+    require("pid=1104" not in out and "pid=1105" not in out, out)
+
+
+@with_sandbox
 def test_other_worktrees_are_only_listed(box):
     gone = box.tmp / "wt-gone"
     box.git("worktree", "add", "-q", "-b", "gone", str(gone), cwd=box.main)
@@ -258,6 +274,7 @@ def test_corrupt_manifests_are_reported(box):
         "bad-start": good.replace("2026-01-01T00:00:00Z", "yesterday").encode(),
         "bad-pid": good.replace('"pid": 1', '"pid": "1"').encode(),
         "one-bad-line": good.encode() + b"oops\n",
+        "relative-worktree": good.replace('"/w"', '"relative/wt"').encode(),
     }
     for name, data in cases.items():
         path.write_bytes(data)
@@ -347,12 +364,14 @@ def test_live_processes_are_listed_and_left_alone():
     try:
         fake = box.tmp / "fakebin"
         fake.mkdir()
-        sleep = shutil.which("sleep")
-        shutil.copy2(sleep, fake / "opencode")
-        shutil.copy2(sleep, fake / "reused")
-        opencode = subprocess.Popen([str(fake / "opencode"), "300"])
-        reused = subprocess.Popen([str(fake / "reused"), "300"])
-        dead = subprocess.Popen([sleep, "0"])
+        # Symlinks to this Python named like the fake agent: alive until the test
+        # closes them, independent of any multi-call binary that reads argv[0].
+        for name in ("opencode", "reused"):
+            (fake / name).symlink_to(sys.executable)
+        hold = ["-c", "import time; time.sleep(300)"]
+        opencode = subprocess.Popen([str(fake / "opencode"), *hold])
+        reused = subprocess.Popen([str(fake / "reused"), *hold])
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
         children = [opencode, reused]
         sock = socket.socket()
@@ -378,6 +397,7 @@ def test_live_processes_are_listed_and_left_alone():
         )
         box.set_system("", "", "Linux" if sys.platform != "darwin" else "Darwin", "== Devices ==\n", [opencode.pid, reused.pid])
         before = box.snapshot()
+        require(opencode.poll() is None and reused.poll() is None, "the fake processes are not alive before the check")
         code, out = box.run("--idle-hours", "0", "--ports", str(port), expect=1)
         for needle in (f"category=opencode-idle pid={opencode.pid}", f"category=port port={port}",
                        f"state=alive-match scope=other file={manifest} pid={opencode.pid}",
@@ -403,7 +423,8 @@ def test_live_processes_are_listed_and_left_alone():
 
 TESTS = [
     test_clean_linux_skips_simulators, test_clean_macos, test_macos_lists_everything, test_idle_threshold,
-    test_active_session_is_left_out_but_real_leftovers_are_not, test_other_worktrees_are_only_listed,
+    test_active_session_is_left_out_but_real_leftovers_are_not, test_opencode_launched_through_node_or_bun,
+    test_other_worktrees_are_only_listed,
     test_manifest_states_and_two_sessions, test_corrupt_manifests_are_reported,
     test_command_lines_do_not_leak_secrets, test_errors_exit_two, test_helpers,
     test_script_is_read_only_by_construction, test_live_processes_are_listed_and_left_alone,

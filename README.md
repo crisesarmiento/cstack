@@ -76,7 +76,8 @@ report with `Quedó corriendo: nada` or `Quedó corriendo: X (por qué)`.
 read-only check (Python 3 and system tools; Linux and macOS). It never kills,
 signals or modifies anything. Exit `0`: nothing found; `1`: leftovers found;
 `2`: the check could not complete. It lists manifests, processes of other
-worktrees, `opencode` sessions idle for 4 hours or more, development ports
+worktrees, `opencode` sessions (also when run through `node` or `bun`) idle
+for 4 hours or more, development ports
 (3000, 3001, 4200, 5173, 8081, 19000, 19001, 19002), bundlers, emulators and,
 on macOS only, booted simulators. A launcher runs it as a preflight
 precondition and asks the person when it finds something
