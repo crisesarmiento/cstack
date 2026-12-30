@@ -97,7 +97,8 @@ class Sandbox:
         state = {}
         for path in sorted(self.tmp.rglob("*")):
             # .git is excluded: git itself may refresh its own bookkeeping files.
-            if path.is_file() and not path.is_symlink() and "shims" not in path.parts and ".git" not in path.parts:
+            if path.is_file() and not path.is_symlink() and "shims" not in path.parts and ".git" not in path.parts \
+                    and path.name != "xcrun.log":  # written by the fake xcrun, not by the script
                 info = path.stat()
                 state[str(path)] = (info.st_size, info.st_mtime_ns, path.read_bytes())
         return state
