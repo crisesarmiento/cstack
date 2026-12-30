@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""Read-only report of what coding-agent sessions left running.
+
+Lists leftovers; never stops anything. It sends no signal to any process (not
+even signal 0), and it does not write, delete or modify any file. Rules and
+thresholds: rules/session-hygiene.md. Exit codes: 0 nothing found, 1 leftovers
+found, 2 the check could not complete (usage error or a required tool failed).
+"""
+
+import argparse
+import calendar
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+# Thresholds and names. rules/session-hygiene.md and README.md state the same.
+DEFAULT_IDLE_HOURS = 4.0
+DEFAULT_PORTS = (3000, 3001, 4200, 5173, 8081, 19000, 19001, 19002)
+START_TOLERANCE_S = 5
+MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_COMMAND_CHARS = 200
+MANIFEST_RELATIVE = os.path.join(".agents", "run-manifest")
+
+EXIT_OK, EXIT_FOUND, EXIT_ERROR = 0, 1, 2
+
+# `opencode ...`, or a launcher running its script: `node|bun [-flags] [run] [dir/]opencode[.js] ...`.
+OPENCODE = re.compile(
+    r"^(\S*/)?(opencode2?|(node|bun)(\s+-\S+)*(\s+run)?\s+(\S*/)?opencode2?(\.[cm]?js)?)(\s|$)"
+)
+RUNTIME = re.compile(r"^(\S*/)?(node|bun|deno|npm|npx|yarn|pnpm)(\s|$)")
+BUNDLER = re.compile(
+    r"(?i)(\bmetro\b|react-native|\bexpo\b|\bvite\b|webpack|\bnext\s+dev\b"
+    r"|\bnodemon\b|--watch\b|jest-worker)"
+)
+EMULATOR = re.compile(
+    r"^(\S*/)?(emulator|qemu-system-[\w.-]+)\s.*(-avd\b|\s@\S+)"
+)
+SIMULATOR_APP = re.compile(r"/Simulator\.app/Contents/MacOS/Simulator(\s|$)")
+PS_LINE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$")
+START_FORMAT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+SECRET_WORDS = r"(?:token|secret|passw(?:or)?d|passwd|api[-_]?key|apikey|auth|credential|private[-_]?key|cookie|key)"
+REDACTIONS = (
+    (re.compile(r"(?i)\b(\w*" + SECRET_WORDS + r"\w*)=(\S+)"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)(--?[\w-]*" + SECRET_WORDS + r"[\w-]*)(\s+)(?!-)(\S+)"), r"\1\2[REDACTED]"),
+    (re.compile(r"(?i)\b(bearer|basic)\s+\S+"), r"\1 [REDACTED]"),
+    (re.compile(r"(\w+://)[^/\s:@]+(:[^/\s@]*)?@"), r"\1[REDACTED]@"),
+    (re.compile(r"\b(sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+                r"|AKIA[0-9A-Z]{16}|eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,})"), "[REDACTED]"),
+)
+
+
+class ToolError(Exception):
+    """A required tool is missing or failed; the check cannot be trusted."""
+
+
+def run(argv):
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+    except FileNotFoundError:
+        raise ToolError(f"{argv[0]} is not available")
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"{argv[0]} timed out")
+    return result.returncode, result.stdout.decode("utf-8", "replace")
+
+
+def redact(text):
+    for pattern, replacement in REDACTIONS:
+        text = pattern.sub(replacement, text)
+    if len(text) > MAX_COMMAND_CHARS:
+        text = text[:MAX_COMMAND_CHARS] + "..."
+    return text
+
+
+def value(item):
+    if isinstance(item, int):
+        return str(item)
+    if re.fullmatch(r"[\w./:@+-]+", item):
+        return item
+    return json.dumps(item, ensure_ascii=True)
+
+
+def duration(seconds):
+    seconds = max(int(seconds), 0)
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
+
+
+def parse_etime(text):
+    """Parse ps etime: [[dd-]hh:]mm:ss. Returns seconds or None."""
+    match = re.fullmatch(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)", text)
+    if not match:
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
+def list_processes():
+    code, out = run(["ps", "-axww", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "tty=", "-o", "args="])
+    if code != 0 and not out.strip():
+        raise ToolError("ps failed")
+    now = time.time()
+    procs = {}
+    for line in out.splitlines():
+        match = PS_LINE.match(line)
+        if not match:
+            continue
+        elapsed = parse_etime(match.group(3))
+        if elapsed is None:
+            continue
+        pid = int(match.group(1))
+        procs[pid] = {
+            "pid": pid,
+            "ppid": int(match.group(2)),
+            "start": now - elapsed,
+            "tty": match.group(4),
+            "args": match.group(5),
+        }
+    return procs, now
+
+
+def platform_name():
+    try:
+        code, out = run(["uname", "-s"])
+        if code == 0 and out.strip():
+            return out.strip().lower()
+    except ToolError:
+        pass
+    return sys.platform
+
+
+def worktree_info(start):
+    code, out = run(["git", "-C", start, "rev-parse", "--show-toplevel"])
+    if code != 0:
+        raise ToolError(f"{start} is not inside a Git worktree")
+    current = os.path.realpath(out.strip())
+    code, out = run(["git", "-C", current, "worktree", "list", "--porcelain"])
+    if code != 0:
+        raise ToolError("git worktree list failed")
+    paths, path, bare = [], None, False
+    for line in out.splitlines() + [""]:
+        if line.startswith("worktree "):
+            path, bare = line[len("worktree "):], False
+        elif line == "bare":
+            bare = True
+        elif line == "":
+            if path and not bare:
+                paths.append(os.path.realpath(path))
+            path, bare = None, False
+    if current not in paths:
+        paths.append(current)
+    return current, sorted(set(paths))
+
+
+def owning_worktree(args, paths):
+    """Longest worktree path named in a command line, or None."""
+    best = None
+    for path in paths:
+        pattern = r"(?<![\w/.-])" + re.escape(path) + r"""(?=/|\s|$|["'])"""
+        if re.search(pattern, args) and (best is None or len(path) > len(best)):
+            best = path
+    return best
+
+
+def ancestors(procs, extra):
+    seen = {os.getpid(), *extra}
+    pid = os.getppid()
+    while pid > 1 and pid not in seen:
+        seen.add(pid)
+        pid = procs[pid]["ppid"] if pid in procs else 0
+    return seen
+
+
+def read_manifest(path):
+    """Return (entries, problem). problem is a short reason or None."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read(MAX_MANIFEST_BYTES + 1)
+    except OSError as exc:
+        return [], f"unreadable ({exc.__class__.__name__})"
+    if len(data) > MAX_MANIFEST_BYTES:
+        return [], "too large"
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return [], "not UTF-8"
+    entries = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            return [], f"invalid JSON on line {number}"
+        valid = (
+            isinstance(entry, dict)
+            and isinstance(entry.get("pid"), int)
+            and not isinstance(entry.get("pid"), bool)
+            and entry["pid"] > 0
+            and isinstance(entry.get("start"), str)
+            and START_FORMAT.match(entry["start"])
+            and all(isinstance(entry.get(key), str) and entry[key] for key in ("command", "worktree", "purpose"))
+            and os.path.isabs(entry["worktree"])
+            and isinstance(entry.get("keep", False), bool)
+        )
+        if not valid:
+            return [], f"invalid entry on line {number}"
+        entries.append(entry)
+    return entries, None
+
+
+def manifest_findings(paths, current, procs):
+    findings = []
+    for worktree in paths:
+        manifest = os.path.join(worktree, MANIFEST_RELATIVE)
+        if not os.path.lexists(manifest):
+            continue
+        scope = "current" if worktree == current else "other"
+        entries, problem = read_manifest(manifest)
+        if problem:
+            findings.append(("manifest", {"state": "corrupt", "scope": scope, "file": manifest, "reason": problem}))
+            continue
+        for entry in entries:
+            proc = procs.get(entry["pid"])
+            recorded = calendar.timegm(time.strptime(entry["start"], "%Y-%m-%dT%H:%M:%SZ"))
+            if proc is None:
+                state = "gone"
+            elif abs(proc["start"] - recorded) <= START_TOLERANCE_S and proc["args"] == entry["command"]:
+                state = "alive-match"
+            else:
+                state = "pid-reused"
+            fields = {
+                "state": state,
+                "scope": scope,
+                "file": manifest,
+                "pid": entry["pid"],
+                "keep": "yes" if entry.get("keep") else "no",
+                "purpose": redact(entry["purpose"]),
+                "cmd": redact(entry["command"]),
+            }
+            findings.append(("manifest", fields))
+    return findings
+
+
+def process_findings(procs, now, excluded, current, paths, idle_hours):
+    findings = []
+    for pid in sorted(procs):
+        proc = procs[pid]
+        if pid in excluded or proc["ppid"] == os.getpid():
+            continue
+        args, age = proc["args"], now - proc["start"]
+        base = {"pid": pid, "age": duration(age), "cmd": redact(args)}
+        owner = owning_worktree(args, paths)
+        if owner is not None and owner != current:
+            scope = "other" if os.path.isdir(owner) else "deleted"
+            findings.append(("other-worktree", {**base, "scope": scope, "worktree": owner}))
+        if OPENCODE.match(args):
+            activity = proc["start"]
+            if re.fullmatch(r"[\w/]+", proc["tty"]):
+                try:
+                    activity = max(activity, os.stat("/dev/" + proc["tty"]).st_mtime)
+                except OSError:
+                    pass
+            idle = now - activity
+            if idle >= idle_hours * 3600:
+                findings.append(("opencode-idle", {**base, "idle": duration(idle)}))
+        if EMULATOR.match(args):
+            findings.append(("emulator", base))
+        if SIMULATOR_APP.search(args):
+            findings.append(("simulator", {**base, "kind": "app"}))
+        if RUNTIME.match(args) and BUNDLER.search(args):
+            findings.append(("bundler", base))
+    return findings
+
+
+def listening(platform):
+    """Return [(port, pid or None, name or None)] for TCP listeners."""
+    rows = []
+    if platform != "darwin":
+        try:
+            code, out = run(["ss", "-H", "-ltnp"])
+            if code == 0:
+                for line in out.splitlines():
+                    fields = line.split()
+                    if len(fields) < 4 or ":" not in fields[3]:
+                        continue
+                    pid = re.search(r"pid=(\d+)", line)
+                    name = re.search(r'users:\(\("([^"]*)"', line)
+                    rows.append((int(fields[3].rsplit(":", 1)[1]), int(pid.group(1)) if pid else None, name.group(1) if name else None))
+                return rows
+        except (ToolError, ValueError):
+            pass
+    code, out = run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"])
+    if code not in (0, 1):
+        raise ToolError("lsof failed")
+    pid = name = None
+    for line in out.splitlines():
+        if line.startswith("p"):
+            pid, name = int(line[1:]), None
+        elif line.startswith("c"):
+            name = line[1:]
+        elif line.startswith("n") and ":" in line:
+            try:
+                rows.append((int(line.rsplit(":", 1)[1]), pid, name))
+            except ValueError:
+                pass
+    return rows
+
+
+def port_findings(platform, ports):
+    findings = []
+    for port, pid, name in sorted(set(listening(platform)), key=lambda row: (row[0], row[1] or 0)):
+        if port in ports:
+            findings.append(("port", {"port": port, "pid": pid if pid else "unknown", "process": name or "unknown"}))
+    return findings
+
+
+def simulator_findings():
+    code, out = run(["xcrun", "simctl", "list", "devices", "booted"])
+    if code != 0:
+        raise ToolError("xcrun simctl failed")
+    findings = []
+    for line in out.splitlines():
+        match = re.match(r"^\s*(.+?) \(([0-9A-Fa-f-]{36})\) \(Booted\)\s*$", line)
+        if match:
+            findings.append(("simulator", {"kind": "device", "name": match.group(1), "udid": match.group(2)}))
+    return findings
+
+
+def parse_ports(text):
+    try:
+        ports = tuple(int(item) for item in text.split(",") if item.strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError("ports must be comma-separated integers")
+    if not ports or any(not 1 <= port <= 65535 for port in ports):
+        raise argparse.ArgumentTypeError("ports must be between 1 and 65535")
+    return ports
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--worktree", default=os.getcwd(), help="worktree to check from (default: current directory)")
+    parser.add_argument("--idle-hours", type=float, default=DEFAULT_IDLE_HOURS, help=f"opencode idle threshold N (default {DEFAULT_IDLE_HOURS:g})")
+    parser.add_argument("--ports", type=parse_ports, default=DEFAULT_PORTS, help="comma-separated development ports to check")
+    parser.add_argument("--ignore-pid", type=int, action="append", default=[], help="extra PID of the active session to leave out (repeatable)")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.idle_hours < 0:
+        build_parser().error("--idle-hours must not be negative")
+    findings, errors, notes = [], [], []
+    try:
+        current, paths = worktree_info(args.worktree)
+        procs, now = list_processes()
+    except ToolError as exc:
+        print(f"session-leftovers: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    platform = platform_name()
+    excluded = ancestors(procs, args.ignore_pid)
+    findings += manifest_findings(paths, current, procs)
+    findings += process_findings(procs, now, excluded, current, paths, args.idle_hours)
+    try:
+        findings += port_findings(platform, args.ports)
+    except ToolError as exc:
+        errors.append(f"ports: {exc}")
+    if platform == "darwin":
+        try:
+            findings += simulator_findings()
+        except ToolError as exc:
+            errors.append(f"simulators: {exc}")
+    else:
+        notes.append("simulators (not macOS)")
+
+    print(f"session-leftovers: worktree={value(current)} idle_hours={args.idle_hours:g} ports={','.join(map(str, args.ports))} platform={platform}")
+    for note in notes:
+        print(f"SKIP {note}")
+    for category, fields in findings:
+        print("FINDING category=" + category + "".join(f" {key}={value(item)}" for key, item in fields.items()))
+    for error in errors:
+        print(f"ERROR {error}")
+    code = EXIT_FOUND if findings else EXIT_ERROR if errors else EXIT_OK
+    print(f"RESULT findings={len(findings)} errors={len(errors)} exit={code}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
