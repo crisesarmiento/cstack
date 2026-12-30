@@ -26,8 +26,10 @@ MANIFEST_RELATIVE = os.path.join(".agents", "run-manifest")
 
 EXIT_OK, EXIT_FOUND, EXIT_ERROR = 0, 1, 2
 
-# `opencode ...`, or a launcher running its script: `node [-flags] .../opencode ...`.
-OPENCODE = re.compile(r"^((\S*/)?|(\S*/)?(node|bun)(\s+-\S+)*\s+\S*/)opencode2?(\s|$)")
+# `opencode ...`, or a launcher running its script: `node|bun [-flags] [run] [dir/]opencode[.js] ...`.
+OPENCODE = re.compile(
+    r"^(\S*/)?(opencode2?|(node|bun)(\s+-\S+)*(\s+run)?\s+(\S*/)?opencode2?(\.[cm]?js)?)(\s|$)"
+)
 RUNTIME = re.compile(r"^(\S*/)?(node|bun|deno|npm|npx|yarn|pnpm)(\s|$)")
 BUNDLER = re.compile(
     r"(?i)(\bmetro\b|react-native|\bexpo\b|\bvite\b|webpack|\bnext\s+dev\b"

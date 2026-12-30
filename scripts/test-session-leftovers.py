@@ -10,6 +10,7 @@ every process, socket and file untouched. Run: python3 -B scripts/test-session-l
 import ast
 import importlib.machinery
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -23,6 +24,20 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "session-leftovers"
 REAL_PS = shutil.which("ps")
 FAILURES = []
+
+PS_SHIM = """
+import json, re, subprocess, sys
+config = json.load(open({tmp!r} + "/psshim.json"))
+if not config["pids"]:
+    sys.exit(0)
+out = subprocess.run([{real!r}, "-p", config["pids"], "-ww", "-o", "pid=", "-o", "ppid=", "-o", "etime=",
+                      "-o", "tty=", "-o", "args="], stdout=subprocess.PIPE, universal_newlines=True).stdout
+for line in out.splitlines():
+    match = re.match(r"^(\\s*(\\d+)\\s+\\d+\\s+\\S+\\s+\\S+\\s+)(.*)$", line)
+    if match and match.group(2) in config["present"]:
+        line = match.group(1) + config["present"][match.group(2)]
+    print(line)
+"""
 
 
 def require(condition, message):
@@ -64,8 +79,14 @@ class Sandbox:
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(["git", *args], cwd=cwd, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def set_system(self, ps, listeners, uname, simulators, live_pids):
-        """Write fixtures. live_pids is None for synthetic ps, else a PID list for the real ps."""
+    def set_system(self, ps, listeners, uname, simulators, live_pids, present=None):
+        """Write fixtures. live_pids is None for synthetic ps, else a PID list for the real ps.
+
+        `present` maps a live PID to the command line the fake ps shows for it. The
+        process, its PID and its start time stay real; only the displayed command
+        line is replaced, because macOS rewrites argv[0] of a framework Python to
+        its own app path, so a Python fake cannot keep a chosen process name there.
+        """
         for name, text in (("ps", ps), ("listeners", listeners), ("simulators", simulators)):
             (self.tmp / f"{name}.txt").write_text(text)
         (self.tmp / "xcrun.log").unlink(missing_ok=True)
@@ -75,7 +96,9 @@ class Sandbox:
             shim(self.bin, "lsof", f'cat "{self.tmp}/listeners.txt"\n')
         else:
             pids = ",".join(map(str, live_pids))
-            shim(self.bin, "ps", f'[ -n "{pids}" ] || exit 0\n"{REAL_PS}" -p "{pids}" -ww -o pid= -o ppid= -o etime= -o tty= -o args=\nexit 0\n')
+            (self.tmp / "psshim.json").write_text(json.dumps({"pids": pids, "present": {str(k): v for k, v in (present or {}).items()}}))
+            (self.tmp / "psshim.py").write_text(PS_SHIM.format(tmp=str(self.tmp), real=REAL_PS))
+            shim(self.bin, "ps", f'exec "{sys.executable}" "{self.tmp}/psshim.py"\n')
             for name in ("ss", "lsof"):
                 (self.bin / name).unlink(missing_ok=True)
         shim(self.bin, "uname", f"echo {uname}\n")
@@ -96,9 +119,8 @@ class Sandbox:
     def snapshot(self):
         state = {}
         for path in sorted(self.tmp.rglob("*")):
-            # .git is excluded: git itself may refresh its own bookkeeping files.
-            if path.is_file() and not path.is_symlink() and "shims" not in path.parts and ".git" not in path.parts \
-                    and path.name != "xcrun.log":  # written by the fake xcrun, not by the script
+            if path.is_file() and not path.is_symlink() and "shims" not in path.parts \
+                    and path != self.tmp / "xcrun.log":  # written by the fake xcrun, not by the script
                 info = path.stat()
                 state[str(path)] = (info.st_size, info.st_mtime_ns, path.read_bytes())
         return state
@@ -116,7 +138,6 @@ def utc(epoch):
 
 
 def write_manifest(worktree, *entries):
-    import json
     path = Path(worktree) / ".agents" / "run-manifest"
     path.parent.mkdir(exist_ok=True)
     path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
@@ -210,12 +231,20 @@ def test_opencode_launched_through_node_or_bun(box):
         + ps_line(1103, 1, "10:00:00", "bun /opt/x/opencode --auto")
         + ps_line(1104, 1, "10:00:00", "node /app/server.js --dir /repo/opencode")
         + ps_line(1105, 1, "10:00:00", "python3 /app/opencode-notes.py")
+        + ps_line(1106, 1, "10:00:00", "node opencode")
+        + ps_line(1107, 1, "10:00:00", "bun run /opt/x/opencode --auto")
+        + ps_line(1108, 1, "10:00:00", "node /opt/x/opencode.js serve")
+        + ps_line(1109, 1, "10:00:00", "node --no-warnings opencode.mjs")
+        + ps_line(1110, 1, "10:00:00", "node opencode-notes.js")
+        + ps_line(1111, 1, "10:00:00", "node /opt/x/opencode/bin/main.js")
+        + ps_line(1112, 1, "10:00:00", "bun run build opencode")
     )
     box.set_system(ps, "", "Linux", "", None)
     _, out = box.run(expect=1)
-    for pid in (1101, 1102, 1103):
+    for pid in (1101, 1102, 1103, 1106, 1107, 1108, 1109):
         require(f"category=opencode-idle pid={pid}" in out, f"{pid} not matched:\n{out}")
-    require("pid=1104" not in out and "pid=1105" not in out, out)
+    for pid in (1104, 1105, 1110, 1111, 1112):
+        require(f"pid={pid} " not in out, f"{pid} must not match:\n{out}")
 
 
 @with_sandbox
@@ -364,20 +393,10 @@ def test_live_processes_are_listed_and_left_alone():
     box = Sandbox()
     children, sock = [], None
     try:
-        fake = box.tmp / "fakebin"
-        fake.mkdir()
-        def spawn(name):
-            """A process alive until the test closes it, whose command line starts with the fake path."""
-            path = fake / name
-            if sys.platform == "darwin":
-                # BSD sleep is not a multi-call binary; its argv[0] can be renamed.
-                return subprocess.Popen(["bash", "-c", 'exec -a "$0" sleep 300', str(path)])
-            # Elsewhere sleep may be a multi-call binary that reads argv[0]; a
-            # symlink to this Python keeps the name and stays alive.
-            path.symlink_to(sys.executable)
-            return subprocess.Popen([str(path), "-c", "import time; time.sleep(300)"])
-
-        opencode, reused = spawn("opencode"), spawn("reused")
+        fake = box.tmp / "fakebin"  # only names the displayed command lines
+        hold = [sys.executable, "-c", "import time; time.sleep(300)"]
+        opencode, reused = subprocess.Popen(hold), subprocess.Popen(hold)
+        present = {opencode.pid: f"{fake}/opencode 300", reused.pid: f"{fake}/reused 300"}
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
         children = [opencode, reused]
@@ -391,8 +410,7 @@ def test_live_processes_are_listed_and_left_alone():
 
         def recorded(proc):
             etime = subprocess.check_output([REAL_PS, "-o", "etime=", "-p", str(proc.pid)]).decode().strip()
-            args = subprocess.check_output([REAL_PS, "-ww", "-o", "args=", "-p", str(proc.pid)]).decode().strip()
-            return utc(time.time() - module.parse_etime(etime)), args
+            return utc(time.time() - module.parse_etime(etime)), present[proc.pid]
 
         start, command = recorded(opencode)
         reused_start, _ = recorded(reused)
@@ -402,7 +420,7 @@ def test_live_processes_are_listed_and_left_alone():
             entry(reused.pid, reused_start, "an older command that is not this process", box.other),
             entry(dead.pid, start, "sleep 0", box.other),
         )
-        box.set_system("", "", "Linux" if sys.platform != "darwin" else "Darwin", "== Devices ==\n", [opencode.pid, reused.pid])
+        box.set_system("", "", "Linux" if sys.platform != "darwin" else "Darwin", "== Devices ==\n", [opencode.pid, reused.pid], present)
         before = box.snapshot()
         require(opencode.poll() is None and reused.poll() is None, "the fake processes are not alive before the check")
         code, out = box.run("--idle-hours", "0", "--ports", str(port), expect=1)
