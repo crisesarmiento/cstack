@@ -364,13 +364,18 @@ def test_live_processes_are_listed_and_left_alone():
     try:
         fake = box.tmp / "fakebin"
         fake.mkdir()
-        # Symlinks to this Python named like the fake agent: alive until the test
-        # closes them, independent of any multi-call binary that reads argv[0].
-        for name in ("opencode", "reused"):
-            (fake / name).symlink_to(sys.executable)
-        hold = ["-c", "import time; time.sleep(300)"]
-        opencode = subprocess.Popen([str(fake / "opencode"), *hold])
-        reused = subprocess.Popen([str(fake / "reused"), *hold])
+        def spawn(name):
+            """A process alive until the test closes it, whose command line starts with the fake path."""
+            path = fake / name
+            if sys.platform == "darwin":
+                # BSD sleep is not a multi-call binary; its argv[0] can be renamed.
+                return subprocess.Popen(["bash", "-c", 'exec -a "$0" sleep 300', str(path)])
+            # Elsewhere sleep may be a multi-call binary that reads argv[0]; a
+            # symlink to this Python keeps the name and stays alive.
+            path.symlink_to(sys.executable)
+            return subprocess.Popen([str(path), "-c", "import time; time.sleep(300)"])
+
+        opencode, reused = spawn("opencode"), spawn("reused")
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
         dead.wait()
         children = [opencode, reused]
