@@ -1,7 +1,7 @@
 # Spec: shared code-agent launcher (`cstack-launch`)
 
 - **Date:** 2026-12-01 (America/Cordoba)
-- **Issue:** [#25](https://github.com/crisesarmiento/cstack/issues/25) (original design); [#27](https://github.com/crisesarmiento/cstack/issues/27) (OpenCode TUI startup-race workaround)
+- **Issue:** [#25](https://github.com/crisesarmiento/cstack/issues/25) (original design); [#27](https://github.com/crisesarmiento/cstack/issues/27) (OpenCode TUI startup-race workaround); [#51](https://github.com/crisesarmiento/cstack/issues/51) (session leftovers check as a preflight precondition)
 - **Status:** proposal, not implemented. This pull request adds documentation only. Nothing is built, installed or launched here.
 - **Authors:** Tuner (tools) and Lead (engineering flow)
 
@@ -20,7 +20,8 @@ It never:
 - chooses paid models or Grok on its own;
 - installs or edits OpenCode or Orca configuration;
 - creates directories outside its own state folder (it does not create `prompts.dir`);
-- moves the ticket to "in review" or "done", opens pull requests, or reviews them.
+- moves the ticket to "in review" or "done", opens pull requests, or reviews them;
+- stops, kills or signals any process, or deletes a run manifest, including when the session leftovers check (§4.1) finds something: it stops and asks the person.
 
 The owner decides and orders each merge, one at a time. One ticket = one worktree = one branch = one pull request.
 
@@ -219,9 +220,18 @@ relay=Lead; quote="A: yes, launch it"
 
 Rules: `ok` equals `flow.approver`; `channel` is in `flow.approval_channels`; `sha12` is a prefix of the real sha256; `ticket` matches; `quote` is non-empty; `date` is not in the future and is no older than `approval_ttl_h` (24 hours); `branch` / `base` / `agent` / `model` match what is about to run. A different hash for the same ticket requires a new OK (exit 21).
 
-`--preflight-ref` stores in the ledger the evidence of preconditions the skill already ran; the script **does not** re-check them. `--tracker-ack` closes the tracker step on `--resume` when the skill has already executed it and re-read the ticket.
+`--preflight-ref` stores in the ledger the evidence of preconditions the skill already ran, including the session leftovers check of §4.1; the script **does not** re-check them. `--tracker-ack` closes the tracker step on `--resume` when the skill has already executed it and re-read the ticket.
 
 **v1 limit:** the script cannot prove that the owner wrote the OK. The control is the verbatim quote in the ledger, the hash and the 24-hour window, which can be audited against the chat. A later version could ask for a confirmation in the owner's terminal, or a signature; that is a separate decision. Private keys would not be read.
+
+### 4.1 Preflight precondition: session leftovers check
+
+Issue [#51](https://github.com/crisesarmiento/cstack/issues/51). Before the first `run`, the skill runs [`scripts/session-leftovers`](../../scripts/session-leftovers) from the project repository. It is read-only: it sends no signal to any process, and it does not write or delete anything. Rules, categories, thresholds and exit codes: [session hygiene rules](../../rules/session-hygiene.md).
+
+- Exit `0`: the precondition passes. `--preflight-ref` records it, for example `session-leftovers: exit=0; date=2026-12-30T14:40-03:00; worktree=<path>; idle_hours=4`.
+- Exit `1` (leftovers found) or `2` (the check could not complete): the launcher **stops and asks the person**. It never stops a process, deletes a manifest or cleans up by itself, and an exit `2` is never treated as a pass.
+- After the person answers, either they clean up and the skill re-runs the check until exit `0`, or they explicitly accept the leftovers. In that case `--preflight-ref` records the exit code and the quote, for example `session-leftovers: exit=1; accepted-by=owner; quote="<verbatim>"`. The ledger keeps what the person decided; the launcher does not decide.
+- The script does not re-check this evidence (see above). Delivery: L4 (§6).
 
 ## 5. Steps (summary)
 
@@ -300,7 +310,7 @@ Delivery plan (small issues, each with a ready pull request):
 - L1 — schema and `lint`
 - L2 — `approval_ref`
 - L3 — branch/worktree names and slug
-- L4 — preflight
+- L4 — preflight, including the read-only session leftovers check as a precondition (§4.1); its result is stored in `--preflight-ref`
 - L5 — skill and tracker
 - L6 — ship the §3 generic example TOML files in the repo as lint fixtures; L0 only documents them. Real configs stay local
 - L7 — dry-run pilot (includes a `--prompt` size-ceiling test, with machine approval)

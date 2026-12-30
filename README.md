@@ -62,6 +62,29 @@ The installer does not copy the generator, presets or context files.
 5. Generate a project verification skill when needed; review evidence before
    the diff. No global configuration or per-machine cstack symlinks are needed.
 
+## Session hygiene
+
+Agents leave dev servers, bundlers, emulators and old `opencode` sessions
+running after their work ends. The [session hygiene rules](rules/session-hygiene.md)
+([#51](https://github.com/crisesarmiento/cstack/issues/51)) say: register every
+long-lived process in `.agents/run-manifest` (PID, start time, command,
+worktree, purpose); at the end stop only what that manifest lists, after
+checking that start time (within 5 seconds) and command still match; close the
+report with `Quedó corriendo: nada` or `Quedó corriendo: X (por qué)`.
+
+[`scripts/session-leftovers`](scripts/session-leftovers) is a strictly
+read-only check (Python 3 and system tools; Linux and macOS). It never kills,
+signals or modifies anything. Exit `0`: nothing found; `1`: leftovers found;
+`2`: the check could not complete. It lists manifests, processes of other
+worktrees, `opencode` sessions idle for 4 hours or more, development ports
+(3000, 3001, 4200, 5173, 8081, 19000, 19001, 19002), bundlers, emulators and,
+on macOS only, booted simulators. A launcher runs it as a preflight
+precondition and asks the person when it finds something
+([spec 0003 §4.1](docs/specs/0003-code-agent-launcher.md#41-preflight-precondition-session-leftovers-check)).
+Projects that adopt the rules must add `.agents/run-manifest` to their
+`.gitignore` and never commit it. Test it with
+`python3 -B scripts/test-session-leftovers.py`.
+
 ## Mechanical checks
 
 The `Mechanical checks` CI workflow runs three dependency-free checks (Python 3,
@@ -128,6 +151,8 @@ run locally unchanged from the repository root.
   and human-approved; a worktree does not isolate credentials, and it does not
   relax rule 1, which needs explicit human approval for every push and every
   merge; no automated enforcement yet.
+  [Session hygiene](rules/session-hygiene.md): a run manifest, shutdown of only
+  what it lists, and the read-only `scripts/session-leftovers` check.
 - [Versioning and layout spec](docs/specs/0001-structure-and-versioning.md),
   [skill contracts](docs/specs/0002-first-skills.md),
   [shared code-agent launcher design](docs/specs/0003-code-agent-launcher.md)

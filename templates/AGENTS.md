@@ -31,6 +31,13 @@ result for the changed behavior. Name checks you could not run and why.
   approves the source and pin. Record the source and pin. See
   [rules/agent-permissions.md](rules/agent-permissions.md#4-third-party-skills).
 - A worktree does not isolate credentials or relax rule 1 for any push or merge. See [rules/agent-permissions.md](rules/agent-permissions.md#5-a-worktree-does-not-isolate-credentials).
+- Session hygiene: register every long-lived process (PID, start time, command,
+  worktree, purpose) in `.agents/run-manifest` and keep that file in
+  `.gitignore`. At the end stop only what the manifest lists, after checking
+  start time and command, and close the report with `Quedó corriendo: nada` or
+  `Quedó corriendo: X (por qué)`. Before a new session run
+  `scripts/session-leftovers` (read-only); if it exits non-zero, ask the person.
+  See [rules/session-hygiene.md](rules/session-hygiene.md).
 - Open pull requests ready for review, never as drafts (e.g. no
   `gh pr create --draft`); reviews run once, when the PR opens.
 - Design and implementation checklist: [principles/PRINCIPLES.md](principles/PRINCIPLES.md).

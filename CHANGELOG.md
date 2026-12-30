@@ -8,6 +8,7 @@ All notable changes to cstack are documented here. The format follows
 
 ### Added
 
+- Session hygiene: `rules/session-hygiene.md` (run manifest `.agents/run-manifest`, shutdown of only what the manifest lists after checking start time and command, and the closing line `Quedó corriendo: nada` or `Quedó corriendo: X (por qué)`), the read-only `scripts/session-leftovers` check (never kills or modifies anything; exit 0, 1 or 2) with isolated fixture tests run in CI on Linux and macOS, `.agents/run-manifest` in `.gitignore`, and the check as a preflight precondition in spec 0003 §4.1 (result kept in `--preflight-ref`; spec 0003 is still a proposal) ([#51](https://github.com/crisesarmiento/cstack/issues/51)).
 - Worktree credential rule in the agent permission rules: a Git worktree
   separates working directories and branches, not credentials, environment
   variables or shared CLI authentication, and it does not relax rule 1, which
