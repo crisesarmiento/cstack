@@ -96,7 +96,8 @@ class Sandbox:
     def snapshot(self):
         state = {}
         for path in sorted(self.tmp.rglob("*")):
-            if path.is_file() and not path.is_symlink() and "shims" not in path.parts:
+            # .git is excluded: git itself may refresh its own bookkeeping files.
+            if path.is_file() and not path.is_symlink() and "shims" not in path.parts and ".git" not in path.parts:
                 info = path.stat()
                 state[str(path)] = (info.st_size, info.st_mtime_ns, path.read_bytes())
         return state
@@ -412,7 +413,9 @@ def test_live_processes_are_listed_and_left_alone():
         require(opencode.poll() is None and reused.poll() is None, "a listed process was stopped")
         probe = socket.create_connection(("127.0.0.1", port), timeout=3)
         probe.close()
-        require(box.snapshot() == before, "files changed while the script ran")
+        after = box.snapshot()
+        changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+        require(not changed, f"files changed while the script ran: {changed}")
 
         manifest.unlink()  # the clean case starts from a state with no leftovers
         box.set_system("", "", "Linux", "", [])
