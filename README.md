@@ -50,6 +50,7 @@ The installer does not copy the generator, presets or context files.
 1. Get the project's Decision approved before implementation or rollout.
 2. Install the pinned shared skills.
 3. Adapt [templates/AGENTS.md](templates/AGENTS.md) to real build/test commands.
+   Use [templates/PROMPT.md](templates/PROMPT.md) for implementation prompts.
    Bring [rules/](rules/) and [principles/](principles/) into the project, or
    change the template's links to the chosen pinned location.
    Keep `AGENTS.md` canonical and commit `CLAUDE.md -> AGENTS.md`.
